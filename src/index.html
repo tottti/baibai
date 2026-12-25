@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1{{fit}}">
+<title>{{title}}</title>
+<!--{{head}}-->
+<style>/*{{style}}*/</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>{{name}}</h1>
+    <dl>
+      <div><dt>得点</dt><dd id="score">0</dd></div>
+      <div><dt>最高</dt><dd id="best">0</dd></div>
+    </dl>
+  </header>
+  <div class="tools">
+    <button id="undo" type="button">1手戻す</button>
+    <button id="new" type="button">新しいゲーム</button>
+    <button id="toggle" type="button" aria-expanded="false" aria-controls="panel">設定</button>
+  </div>
+  <p id="msg" role="status"></p>
+  <div class="stage">
+    <div id="board" aria-hidden="true"><div id="cells"></div><div id="tiles"></div></div>
+    <button id="start" type="button" hidden>タップして始める</button>
+    <button id="again" type="button" hidden>新しいゲームを始める</button>
+  </div>
+  <p id="read" class="sr" aria-live="polite"></p>
+  <div id="pad" role="group" aria-label="動かす向き" hidden>
+    <button type="button" data-dir="left" aria-label="左へ">←</button>
+    <button type="button" data-dir="up" aria-label="上へ">↑</button>
+    <button type="button" data-dir="down" aria-label="下へ">↓</button>
+    <button type="button" data-dir="right" aria-label="右へ">→</button>
+  </div>
+  <section id="panel" aria-label="設定" hidden>
+    <label><input id="use-pad" type="checkbox"> 方向ボタンを出す</label>
+    <label><input id="use-gauge" type="checkbox"> 軽さの計測を出す</label>
+    <p id="home" hidden>共有メニューの「ホーム画面に追加」で、アプリのように使えます。記録は追加したあとのアプリに別に残ります。</p>
+  </section>
+  <section id="gauge" aria-label="計測" hidden>
+    <ul>
+      <li><span>指への反応</span><b id="m-react">–</b><i id="g-react">50以内</i></li>
+      <li><span>コマ落ち</span><b id="m-drop">–</b><i id="g-drop">1%以下</i></li>
+      <li><span>スワイプの反映</span><b id="m-swipe">–</b><i id="g-swipe">全部</i></li>
+    </ul>
+    <p id="m-note"></p>
+    <div class="tools"><button id="copy" type="button">結果をコピー</button><button id="clear" type="button">測り直す</button></div>
+  </section>
+</main>
+<script type="module">/*{{app}}*/</script>
+</body>
+</html>

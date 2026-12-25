@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ばいばい</title>
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f7f8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c131c">
+<meta name="apple-mobile-web-app-title" content="ばいばい">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-192.png">
+<style>
+:root{color-scheme:light;--bg:#f3f7f8;--ink:#132638;--soft:#4d6475;--board:#16212e;--cell:#223142;--btn:#d9e6ea;--good:#0b6b57;--bad:#b3301a}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0c131c;--ink:#eaf4f6;--soft:#9db4c2;--board:#182432;--cell:#243446;--btn:#22354a;--good:#7fe0c4;--bad:#ffa28c}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0c131c;--ink:#eaf4f6;--soft:#9db4c2;--board:#182432;--cell:#243446;--btn:#22354a;--good:#7fe0c4;--bad:#ffa28c}
+.v2{background:#34557c;color:#ffffff}
+.v4{background:#33698f;color:#ffffff}
+.v8{background:#367a9f;color:#ffffff}
+.v16{background:#5fa3c2;color:#0d2030}
+.v32{background:#85bed1;color:#0d2030}
+.v64{background:#b0d8e0;color:#0d2030}
+.v128{background:#dcedec;color:#0d2030}
+.v256{background:#fdeccd;color:#3a1c10}
+.v512{background:#ffd29a;color:#3a1c10}
+.v1024{background:#ffad74;color:#3a1c10}
+.v2048{background:#f47a54;color:#2d0f06}
+.vmax{background:#ffffff;color:#b5321a}
+[hidden]{display:none!important}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;touch-action:none}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Hiragino Sans",system-ui,sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}
+main{height:100%;max-width:520px;margin:auto;padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:8px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{margin:0;font-size:28px;line-height:1.05;font-weight:800;white-space:nowrap}
+h1,dd,.face,#gauge b{font-family:ui-rounded,"SF Pro Rounded","Hiragino Maru Gothic ProN",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+dl{display:flex;gap:18px;margin:0;text-align:right}
+dt{font-size:13px;color:var(--soft)}
+dd{margin:0;font-size:22px;line-height:1.1;font-weight:700}
+.tools{display:flex;gap:8px}
+button{flex:1 1 auto;min-height:44px;padding:0 10px;border:0;border-radius:12px;background:var(--btn);color:var(--ink);font-family:inherit;font-size:15px;font-weight:600;line-height:1;touch-action:manipulation}
+button:active{opacity:.7}button:disabled{opacity:.4}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#toggle{flex:0 0 72px}#toggle[aria-expanded=true]{background:var(--board);color:#fff}
+#msg{margin:0;min-height:22px;text-align:center;font-size:15px;font-weight:600}
+.stage{flex:1 1 0;min-height:0;container-type:size;display:grid;place-items:center}
+.stage>*{grid-area:1/1}
+#board{position:relative;width:100cqmin;height:100cqmin;padding:1.6cqmin;border-radius:4cqmin;background:var(--board)}
+#cells{position:absolute;inset:1.6cqmin;display:grid;grid-template:repeat(4,1fr)/repeat(4,1fr)}
+#cells i{margin:1.1cqmin;border-radius:2.6cqmin;background:var(--cell)}
+/* 指を受けるのは盤のほう。滑って消えるタイルが受けると、続きの動きが届かなくなることがある */
+#tiles{position:absolute;inset:1.6cqmin;pointer-events:none}
+#again,#start{z-index:3;padding:0 20px;min-height:52px;white-space:nowrap;font-size:17px;box-shadow:0 2px 14px #0006}
+/* 1コマ分(16ms)進んだところから始め、最初のコマでもう動いて見えるようにする。
+   外側は位置だけ、内側は大きさだけを動かす。どちらもtransformなので並べ直しが起きない */
+.tile{position:absolute;left:0;top:0;width:25%;height:25%;transition:transform 116ms cubic-bezier(.2,.7,.3,1) -16ms;will-change:transform}
+.face{position:absolute;inset:1.1cqmin;display:grid;place-items:center;border-radius:2.6cqmin;font-weight:800;font-size:10.5cqmin;line-height:1}
+.tile{z-index:1}.tile.gone{z-index:0}
+.d3{font-size:8.6cqmin}.d4{font-size:6.8cqmin}.d5{font-size:5.6cqmin}.d6{font-size:4.6cqmin}
+#board.over #tiles{opacity:.45}
+#panel,#gauge{border-top:1px solid var(--soft);padding-top:8px;display:grid;gap:8px}
+#panel{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+#panel label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
+#panel input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--board)}
+#home{grid-column:1/-1;margin:0;font-size:13px;color:var(--soft)}
+#pad{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#pad button{min-height:52px;font-size:22px}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#gauge ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#gauge li{display:grid;gap:1px}
+#gauge span,#gauge i,#m-note{font-size:13px;font-style:normal;color:var(--soft)}
+#gauge b{font-size:19px;line-height:1.2}
+#gauge i.ok{color:var(--good);font-weight:700}#gauge i.ng{color:var(--bad);font-weight:700}
+#m-note{margin:0;white-space:pre-line;-webkit-user-select:text;user-select:text}
+@media (max-height:600px){h1{font-size:26px}main{gap:5px}#panel,#gauge{gap:5px;padding-top:5px}}
+@media (orientation:landscape) and (max-height:480px){
+  main{max-width:900px;display:grid;grid-template:auto auto auto auto auto 1fr/1fr 1fr;column-gap:20px}
+  .stage{grid-column:1;grid-row:1/-1;height:100%}main>:not(.stage){grid-column:2}
+}
+@media (prefers-reduced-motion:reduce){.tile{transition:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ばいばい</h1>
+    <dl>
+      <div><dt>得点</dt><dd id="score">0</dd></div>
+      <div><dt>最高</dt><dd id="best">0</dd></div>
+    </dl>
+  </header>
+  <div class="tools">
+    <button id="undo" type="button">1手戻す</button>
+    <button id="new" type="button">新しいゲーム</button>
+    <button id="toggle" type="button" aria-expanded="false" aria-controls="panel">設定</button>
+  </div>
+  <p id="msg" role="status"></p>
+  <div class="stage">
+    <div id="board" aria-hidden="true"><div id="cells"></div><div id="tiles"></div></div>
+    <button id="start" type="button" hidden>タップして始める</button>
+    <button id="again" type="button" hidden>新しいゲームを始める</button>
+  </div>
+  <p id="read" class="sr" aria-live="polite"></p>
+  <div id="pad" role="group" aria-label="動かす向き" hidden>
+    <button type="button" data-dir="left" aria-label="左へ">←</button>
+    <button type="button" data-dir="up" aria-label="上へ">↑</button>
+    <button type="button" data-dir="down" aria-label="下へ">↓</button>
+    <button type="button" data-dir="right" aria-label="右へ">→</button>
+  </div>
+  <section id="panel" aria-label="設定" hidden>
+    <label><input id="use-pad" type="checkbox"> 方向ボタンを出す</label>
+    <label><input id="use-gauge" type="checkbox"> 軽さの計測を出す</label>
+    <p id="home" hidden>共有メニューの「ホーム画面に追加」で、アプリのように使えます。記録は追加したあとのアプリに別に残ります。</p>
+  </section>
+  <section id="gauge" aria-label="計測" hidden>
+    <ul>
+      <li><span>指への反応</span><b id="m-react">–</b><i id="g-react">50以内</i></li>
+      <li><span>コマ落ち</span><b id="m-drop">–</b><i id="g-drop">1%以下</i></li>
+      <li><span>スワイプの反映</span><b id="m-swipe">–</b><i id="g-swipe">全部</i></li>
+    </ul>
+    <p id="m-note"></p>
+    <div class="tools"><button id="copy" type="button">結果をコピー</button><button id="clear" type="button">測り直す</button></div>
+  </section>
+</main>
+<script type="module">
+// ===== game.js =====
+// ルールだけを持つ部分。画面には触れない。Swift版を作るときの見本にもなる。
+// 盤面は値の配列ではなくタイルの一覧で持つ。動きを描くには「どれがどこへ動いたか」が要るため。
+
+const SIZE = 4;
+const GOAL = 2048;
+const DIRS = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
+
+/** state = { tiles:[{id,value,r,c}], score, best, nextId, moves, reached, over } */
+function newGame({ rng = Math.random, best = 0 } = {}) {
+  let s = { tiles: [], score: 0, best, nextId: 1, moves: 0, reached: false, over: false };
+  s = spawn(s, rng).state;
+  return spawn(s, rng).state;
+}
+
+function grid(state) {
+  const g = Array.from({ length: SIZE }, () => Array(SIZE).fill(null));
+  for (const t of state.tiles) g[t.r][t.c] = t;
+  return g;
+}
+
+/** 新しいタイルを空きマスに1枚。2が90%、4が10%。 */
+function spawn(state, rng = Math.random) {
+  const g = grid(state), empty = [];
+  for (let r = 0; r < SIZE; r++) for (let c = 0; c < SIZE; c++) if (!g[r][c]) empty.push([r, c]);
+  if (!empty.length) return { state, tile: null };
+  const [r, c] = empty[Math.floor(rng() * empty.length)];
+  const tile = { id: state.nextId, value: rng() < 0.9 ? 2 : 4, r, c };
+  return { state: { ...state, tiles: [...state.tiles, tile], nextId: state.nextId + 1 }, tile };
+}
+
+/** 1手分の滑りと合体。新しいタイルは足さない。元のstateは書き換えない。 */
+function slide(state, dir) {
+  const d = DIRS[dir];
+  if (!d) throw new Error(`unknown direction: ${dir}`);
+  const g = grid(state), vertical = d[0] !== 0, toEnd = d[0] + d[1] > 0;
+  const tiles = [], merges = [];
+  let moved = false, gained = 0;
+  for (let line = 0; line < SIZE; line++) {
+    let slot = 0, last = null; // last = まだ合体していない直前のタイル
+    for (let k = 0; k < SIZE; k++) {
+      const along = toEnd ? SIZE - 1 - k : k;
+      const t = vertical ? g[along][line] : g[line][along];
+      if (!t) continue;
+      if (last && last.value === t.value) {
+        // tはlastの場所まで滑り、lastに吸収される。同じ1手ではもう合体しない。
+        merges.push({ gone: t.id, into: last.id, r: last.r, c: last.c, value: t.value * 2 });
+        last.value = t.value * 2;
+        gained += last.value;
+        last = null;
+        moved = true;
+        continue;
+      }
+      const pos = toEnd ? SIZE - 1 - slot : slot;
+      const n = vertical ? { ...t, r: pos, c: line } : { ...t, r: line, c: pos };
+      if (n.r !== t.r || n.c !== t.c) moved = true;
+      tiles.push(n);
+      last = n;
+      slot++;
+    }
+  }
+  return { tiles, merges, gained, moved };
+}
+
+function canMove(state) {
+  if (state.tiles.length < SIZE * SIZE) return true;
+  const g = grid(state);
+  for (let r = 0; r < SIZE; r++) for (let c = 0; c < SIZE; c++) {
+    if (r + 1 < SIZE && g[r][c].value === g[r + 1][c].value) return true;
+    if (c + 1 < SIZE && g[r][c].value === g[r][c + 1].value) return true;
+  }
+  return false;
+}
+
+/** 1手進める。動けない向きならmoved:falseで、stateはそのまま返す。 */
+function move(state, dir, rng = Math.random) {
+  if (state.over) return { moved: false, state, merges: [], spawned: null, justReached: false };
+  const { tiles, merges, gained, moved } = slide(state, dir);
+  if (!moved) return { moved: false, state, merges: [], spawned: null, justReached: false };
+  const score = state.score + gained;
+  let next = { ...state, tiles, score, best: Math.max(state.best, score), moves: state.moves + 1 };
+  const justReached = !state.reached && tiles.some((t) => t.value >= GOAL);
+  if (justReached) next.reached = true;
+  const { state: after, tile } = spawn(next, rng);
+  next = { ...after, over: !canMove(after) };
+  return { moved: true, state: next, merges, spawned: tile, justReached };
+}
+
+/** 保存した内容を読み戻す。壊れていたらnull。 */
+function restore(raw) {
+  const int = (n, lo = 0) => Number.isSafeInteger(n) && n >= lo;
+  if (!raw || !Array.isArray(raw.tiles) || raw.tiles.length < 1 || raw.tiles.length > SIZE * SIZE) return null;
+  if (!int(raw.score) || !int(raw.best) || !int(raw.moves) || !int(raw.nextId, 1)) return null;
+  const cells = new Set(), ids = new Set(), tiles = [];
+  for (const t of raw.tiles) {
+    if (!t || !int(t.id, 1) || t.id >= raw.nextId || !int(t.r) || !int(t.c) || t.r >= SIZE || t.c >= SIZE) return null;
+    if (!int(t.value, 2) || !Number.isInteger(Math.log2(t.value))) return null;
+    if (cells.has(t.r * SIZE + t.c) || ids.has(t.id)) return null;
+    cells.add(t.r * SIZE + t.c); ids.add(t.id);
+    tiles.push({ id: t.id, value: t.value, r: t.r, c: t.c });
+  }
+  const s = { tiles, score: raw.score, best: Math.max(raw.best, raw.score), nextId: raw.nextId, moves: raw.moves,
+    reached: tiles.some((t) => t.value >= GOAL) || raw.reached === true, over: false };
+  s.over = !canMove(s);
+  return s;
+}
+
+// ===== swipe.js =====
+// 指の動きを上下左右に変える部分。指を離すのを待たず、向きが決まった瞬間に1手とする。
+
+const START = 18;   // この距離(px)を動いたら向きを見る
+const DECIDE = 40;  // 斜めで迷っても、ここまで動いたら大きいほうに決める
+const FLICK = 10;   // 短くはじいて離したときの最小距離
+const CLEAR = 1.35;        // 縦横の差がこれ以上ならすぐ決める
+
+function direction(dx, dy, { released = false } = {}) {
+  const ax = Math.abs(dx), ay = Math.abs(dy), big = Math.max(ax, ay), small = Math.min(ax, ay);
+  if (big < (released ? FLICK : START)) return null;
+  if (!released && big < DECIDE && big < small * CLEAR) return null;
+  return ax >= ay ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+}
+
+/** 指ごとに覚えるので、両手の親指で交互に速く動かしても取りこぼさない。 */
+function swipeTracker({ onSwipe, onEnd = () => {} }) {
+  const fingers = new Map();
+  const fire = (f, e, released) => {
+    const dir = direction(e.clientX - f.x, e.clientY - f.y, { released });
+    if (dir) { f.fired = true; onSwipe(dir, e); }
+  };
+  const far = (f, e) => Math.max(Math.abs(e.clientX - f.x), Math.abs(e.clientY - f.y)) >= FLICK;
+  return {
+    down(e) { fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, fired: false, travelled: false }); },
+    move(e) {
+      const f = fingers.get(e.pointerId);
+      if (!f) return;
+      if (!f.travelled && far(f, e)) f.travelled = true;
+      if (!f.fired) fire(f, e, false);
+    },
+    up(e) {
+      const f = fingers.get(e.pointerId);
+      if (!f) return;
+      if (far(f, e)) f.travelled = true;
+      if (!f.fired) fire(f, e, true);
+      fingers.delete(e.pointerId);
+      if (f.travelled) onEnd(f.fired ? 'fired' : 'missed');
+    },
+    cancel(e) {
+      const f = fingers.get(e.pointerId);
+      if (!f) return;
+      fingers.delete(e.pointerId);
+      onEnd(f.fired ? 'fired' : 'cancelled');
+    },
+  };
+}
+
+// ===== meter.js =====
+// 計測の計算だけを持つ部分。目標値は計画書と同じ。
+
+const TARGET = { reactionMs: 50, dropRate: 0.01, moves: 100, fps: 60 };
+const COUNTS = ['frames', 'dropped', 'fired', 'blocked', 'afterOver', 'missed', 'cancelled', 'moves', 'touches', 'loads'];
+const LISTS = ['reactions', 'gaps', 'idle', 'held'];
+
+/** since = 測り始めた時刻、loads = そのあと画面が開き直された回数 */
+function meter(since = Date.now()) {
+  return { since, beforeTap: null, ...Object.fromEntries(LISTS.map((k) => [k, []])), ...Object.fromEntries(COUNTS.map((k) => [k, 0])) };
+}
+
+/** 保存した計測を読み戻す。壊れていたらnull。 */
+function restoreMeter(raw) {
+  const ok = (n) => Number.isFinite(n) && n >= 0;
+  if (!raw || !ok(raw.since) || !COUNTS.every((k) => ok(raw[k]))) return null;
+  if (!LISTS.every((k) => Array.isArray(raw[k]) && raw[k].length <= 1000 && raw[k].every(ok))) return null;
+  const m = meter(raw.since);
+  for (const k of COUNTS) m[k] = raw[k];
+  for (const k of LISTS) m[k] = [...raw[k]];
+  m.beforeTap = ok(raw.beforeTap) ? raw.beforeTap : null;
+  m.idle = []; // 上限は開き直すたびに変わりうるので、測り直す
+  return m;
+}
+
+const tenth = (n) => Math.round(n * 10) / 10;
+function keep(list, n, max) { list.push(tenth(Math.max(0, n))); if (list.length > max) list.shift(); }
+
+function percentile(list, p) {
+  if (!list.length) return null;
+  const s = [...list].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))];
+}
+
+/** 何も動いていないときのコマの速さ = iPhoneがこのページに許している上限。まだ分からなければnull。 */
+function limit(m) {
+  if (m.idle.length < 6) return null;
+  const fps = 1000 / percentile(m.idle, 0.5);
+  return [30, 60, 120].find((n) => Math.abs(fps - n) / n < 0.15) ?? Math.round(fps);
+}
+
+/** 始めるタップの直前に呼ぶ。タップ前の上限を控え、タップ後を測り直す。 */
+function tapped(m) { m.beforeTap = limit(m); m.idle = []; }
+
+function addReaction(m, ms) { keep(m.reactions, ms, 1000); }
+
+/** 動きがないときの間隔。上限を知るために使う。 */
+function addIdle(m, ms) {
+  if (!(ms > 0)) return;
+  keep(m.idle, ms, 30);
+  if (m.held.length && limit(m)) for (const g of m.held.splice(0)) count(m, g);
+}
+
+/** 動いている間の間隔。上限が分かるまでは取っておき、分かってから数える。 */
+function addGap(m, ms) {
+  if (!(ms > 0)) return;
+  if (limit(m)) count(m, ms); else keep(m.held, ms, 300);
+}
+
+// 上限が30コマなら30コマを基準にする。上限のせいで遅いのと、処理が間に合わず落ちるのを混ぜない。
+function count(m, ms) {
+  const base = 1000 / Math.min(limit(m), TARGET.fps);
+  m.frames++;
+  m.dropped += Math.max(0, Math.round(ms / base) - 1);
+  keep(m.gaps, ms, 600);
+}
+
+function summary(m) {
+  const total = m.frames + m.dropped, mid = percentile(m.gaps, 0.5), cap = limit(m);
+  const dropRate = total ? m.dropped / total : null, reaction = percentile(m.reactions, 0.95);
+  const limited = cap !== null && cap < TARGET.fps * 0.9; // 60コマ出せない状態では合否を決めない
+  const judge = (v, good) => (v === null || cap === null || limited ? null : v <= good);
+  return {
+    cap, limited, fps: mid ? Math.round(1000 / mid) : null, dropRate, reaction, reactionMid: percentile(m.reactions, 0.5),
+    enough: m.moves >= TARGET.moves, lost: m.missed + m.cancelled,
+    reactionOk: judge(reaction, TARGET.reactionMs), smoothOk: judge(dropRate, TARGET.dropRate),
+  };
+}
+
+// ===== app.js =====
+
+const SLIDE = 100; // ミリ秒。style.cssの.tileと合わせる
+const BUSY = SLIDE * 2.5; // 滑りと合体の動きが終わるまで
+const KEY = 'app2048.v1', METER = 'app2048.meter.v2', PREFS = 'app2048.prefs.v1';
+const $ = (id) => document.getElementById(id);
+const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matches: false };
+// 別サイトの枠の中では、タップされるまでSafariが毎秒30コマに抑える。スワイプでは解けない。
+// https://bugs.webkit.org/show_bug.cgi?id=213344
+const framed = window.self !== window.top;
+let started = !framed;
+const tilesBox = $('tiles');
+
+let game, previous = null;   // previous = 1手戻すための盤面
+let m = meter();
+const els = new Map();       // タイルid → { el, face, value }
+let pending = null, timer = 0;
+let stored = true, trouble = '';   // 保存できているか、起きたエラー
+
+$('cells').innerHTML = '<i></i>'.repeat(SIZE * SIZE);
+
+// ---- 保存 ----
+function save() {
+  if (!game) return;
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ game, previous }));
+    localStorage.setItem(METER, JSON.stringify(m));
+    stored = true; savedAt = performance.now();
+  } catch { stored = false; /* 保存できない場所でも遊べる */ }
+}
+// 滑り終わってから保存して、動きの邪魔をしない。休みなく遊んでいても2秒に一度は保存する
+let saving = 0, savedAt = 0;
+function saveSoon() {
+  clearTimeout(saving);
+  if (performance.now() - savedAt > 2000) save(); else saving = setTimeout(save, SLIDE * 3);
+}
+function load(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+}
+
+// ---- 描画 ----
+const at = (r, c) => `translate3d(${c * 100}%,${r * 100}%,0)`;
+function paint(t, value) {
+  t.value = value;
+  const digits = String(value).length;
+  t.face.textContent = value;
+  t.face.className = `face v${value > 2048 ? 'max' : value}${digits > 2 ? ` d${Math.min(digits, 6)}` : ''}`;
+}
+function addTile({ id, value, r, c }) {
+  const el = document.createElement('div'), face = document.createElement('div');
+  el.className = 'tile'; el.style.transform = at(r, c);
+  el.append(face);
+  const t = { el, face };
+  paint(t, value);
+  els.set(id, t);
+  tilesBox.append(el);
+  return t;
+}
+function grow(face, frames, options) {
+  if (!calm.matches && face.animate) face.animate(frames, options);
+}
+function redraw() {            // 動きなしで盤面をそのまま描く
+  clearTimeout(timer); pending = null;
+  els.clear(); tilesBox.textContent = '';
+  game.tiles.forEach(addTile);
+  labels(); tell('');
+}
+function labels() {
+  $('score').textContent = game.score;
+  $('best').textContent = game.best;
+  $('undo').disabled = !previous;
+  $('board').classList.toggle('over', game.over);
+  $('again').hidden = !game.over || !started;
+  $('start').hidden = started;
+}
+function say(text) { $('msg').textContent = text; }
+const OVER = '動かせなくなりました。1手戻すこともできます';
+
+/** 動けない向きのときも、指が届いたことが分かるように盤を少しだけ揺らす */
+function nudge(dir) {
+  const [x, y] = { left: [-5, 0], right: [5, 0], up: [0, -5], down: [0, 5] }[dir];
+  grow($('tiles'), [{ transform: 'none' }, { transform: `translate(${x}px,${y}px)` }, { transform: 'none' }], { duration: 120, easing: 'ease-out' });
+}
+
+/** 前の手の後始末。次のスワイプが先に来たら、待たずにここで終わらせる。 */
+function settle() {
+  if (!pending) return;
+  clearTimeout(timer);
+  for (const g of pending) {
+    els.get(g.gone)?.el.remove(); els.delete(g.gone);
+    const t = els.get(g.into);
+    if (!t) continue;
+    paint(t, g.value);
+    grow(t.face, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 130, easing: 'ease-out' });
+  }
+  pending = null;
+}
+
+// ---- 読み上げ ----
+const WAYS = { left: '左へ', right: '右へ', up: '上へ', down: '下へ' };
+let telling = 0;
+/** 盤面を上の行から読む文 */
+function boardText() {
+  const g = grid(game);
+  return g.map((row, i) => `${i + 1}行目 ${row.map((t) => t?.value ?? '空き').join('、')}`).join('。');
+}
+/** 動きが終わってから書き換える。続けて動かしたときは最後の1手だけを読む */
+function tell(text) {
+  clearTimeout(telling);
+  telling = setTimeout(() => { $('read').textContent = `${text}得点${game.score}。${boardText()}`; }, SLIDE * 2.5);
+}
+
+function play(dir, stamp) {
+  if (!game) return;
+  if (!started) { say('先に「タップして始める」を押してください'); return; }
+  settle();
+  const before = game, r = move(game, dir);
+  if (!r.moved) {
+    if (game.over) m.afterOver++; else m.blocked++;
+    nudge(dir); say(game.over ? OVER : 'その向きには動かせるタイルがありません'); show(); saveSoon();
+    return;
+  }
+  previous = before; game = r.state;
+  watchFrames(stamp);
+  for (const t of game.tiles) {
+    if (t === r.spawned) continue;
+    els.get(t.id).el.style.transform = at(t.r, t.c);
+  }
+  for (const g of r.merges) {
+    const t = els.get(g.gone);
+    t.el.classList.add('gone'); t.el.style.transform = at(g.r, g.c);
+  }
+  const fresh = addTile(r.spawned);
+  grow(fresh.face, [{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }],
+    { duration: 110, delay: SLIDE * 0.6, easing: 'ease-out', fill: 'backwards' });
+  pending = r.merges;
+  timer = setTimeout(settle, calm.matches ? 0 : SLIDE);
+  labels();
+  tell(`${WAYS[dir]}。${r.merges.map((g) => `${g.value}ができました。`).join('')}`);
+  say(game.over ? OVER : r.justReached ? '2048ができました。このまま続けられます' : '');
+  saveSoon();
+}
+
+// ---- 計測 ----
+let busy = 0, until = 0, last = 0, running = false, waiting = null;
+function run() { if (!running) { running = true; last = 0; requestAnimationFrame(frame); } }
+/** 何も動かさずにコマの速さだけを見て、上限を知る */
+function probe() { until = Math.max(until, performance.now() + 500); run(); }
+function watchFrames(stamp) {
+  const now = performance.now();
+  m.moves++;
+  busy = now + BUSY; until = busy + 220;
+  // 指のイベントが起きた時刻から測る。時計の基準が違う環境では、受け取った時刻で代える
+  waiting = { stamp: stamp <= now && now - stamp < 1000 ? stamp : now };
+  run();
+}
+function frame(time) {
+  // 滑りは1コマ分進んだところから始まるので、次に来たこのコマで動いた絵が描かれる
+  if (waiting) { addReaction(m, performance.now() - waiting.stamp); waiting = null; }
+  if (last) (last >= busy ? addIdle : addGap)(m, time - last);
+  last = time;
+  if (performance.now() < until) requestAnimationFrame(frame);
+  else { running = false; show(); save(); }
+}
+function grade(id, ok, text, limited) {
+  $(id).className = ok === null ? '' : ok ? 'ok' : 'ng';
+  $(id).textContent = ok === null ? (limited ? '参考値' : text) : `${ok ? '合格' : '未達'}（${text}）`;
+}
+function show() {
+  const s = summary(m);
+  const all = m.fired + s.lost;
+  $('m-react').textContent = s.reaction === null ? '–' : `${Math.round(s.reaction)}ミリ秒`;
+  $('m-drop').textContent = s.dropRate === null ? '–' : `${(s.dropRate * 100).toFixed(1)}%`;
+  $('m-swipe').textContent = `${m.fired}/${all}`;
+  grade('g-react', s.reactionOk, '50以内', s.limited);
+  grade('g-drop', s.smoothOk, '1%以下', s.limited);
+  grade('g-swipe', all ? s.lost === 0 : null, '全部');
+  const rate = s.cap ? `。上限は毎秒${s.cap}コマ` : '';
+  $('m-note').textContent = !started ? '始めると計測します'
+    : s.limited ? `iPhoneが毎秒${s.cap}コマに抑えているので、軽さは判定できません。低電力モードを切ると変わることがあります`
+    : s.enough ? `${m.moves}手の結果です${rate}` : `あと${TARGET.moves - m.moves}手で判定できます${rate}`;
+}
+function report() {
+  const s = summary(m), when = new Date(m.since);
+  return [
+    `${document.title}の計測`,
+    `測り始め ${when.getHours()}:${String(when.getMinutes()).padStart(2, '0')}、そのあと開き直し${m.loads}回`,
+    `盤面 ${game.moves}手目、得点${game.score}、${game.over ? '終了している' : '続きがある'}`,
+    `手数 ${m.moves}、コマの上限 毎秒${s.cap ?? '–'}、動いている間 毎秒約${s.fps ?? '–'}${s.limited ? '（上限が低く判定できない）' : ''}`,
+    `反応 中央${s.reactionMid === null ? '–' : Math.round(s.reactionMid)}ミリ秒、遅いほう5%で${s.reaction === null ? '–' : Math.round(s.reaction)}ミリ秒`,
+    `コマ落ち ${s.dropRate === null ? '–' : (s.dropRate * 100).toFixed(2)}%（${m.dropped}/${m.frames + m.dropped}、上限に対して）`,
+    `スワイプ ${m.fired}/${m.fired + s.lost}（取りこぼし${m.missed}、iPhone側に取られた${m.cancelled}、動かせない向き${m.blocked}、終了後${m.afterOver}、触れた回数${m.touches}）`,
+    `画面 ${innerWidth}×${innerHeight}、枠の中${framed ? `、タップ前 毎秒${m.beforeTap ?? '–'}、タップ後 毎秒${s.cap ?? '–'}` : 'ではない'}、保存${stored ? 'できる' : 'できない'}${trouble ? `、エラー ${trouble}` : ''}`,
+  ].join('\n');
+}
+
+// ---- 操作 ----
+const tracker = swipeTracker({
+  onSwipe: (dir, e) => { m.fired++; play(dir, e.timeStamp); },
+  onEnd: (how) => { if (how === 'missed') m.missed++; if (how === 'cancelled') m.cancelled++; if (how !== 'fired') { show(); saveSoon(); } },
+});
+const onButton = (e) => e.target.closest?.('button,label,#m-note');
+addEventListener('pointerdown', (e) => { if (!onButton(e) && (e.pointerType !== 'mouse' || e.button === 0)) tracker.down(e); });
+addEventListener('pointermove', (e) => tracker.move(e));
+addEventListener('pointerup', (e) => tracker.up(e));
+addEventListener('pointercancel', (e) => tracker.cancel(e));
+// 画面の引っぱりや拡大に指を取られないようにする
+for (const type of ['touchmove', 'gesturestart']) document.addEventListener(type, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+
+const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+addEventListener('keydown', (e) => {
+  if (!ARROWS[e.key] || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault(); play(ARROWS[e.key], e.timeStamp);
+});
+
+$('undo').onclick = () => {
+  if (!previous) return;
+  game = { ...previous, best: Math.max(previous.best, game.best) }; previous = null;
+  redraw(); say(''); save();
+};
+$('new').onclick = $('again').onclick = () => {
+  previous = game; game = newGame({ best: game.best });
+  redraw(); say('新しいゲーム。「1手戻す」で前の盤面へ'); save();
+};
+$('pad').onclick = (e) => {
+  const dir = e.target.closest('button')?.dataset.dir;
+  if (dir) play(dir, e.timeStamp);
+};
+const prefs = { pad: false, gauge: false, ...load(PREFS) };
+function applyPrefs() {
+  $('pad').hidden = !($('use-pad').checked = prefs.pad === true);
+  $('gauge').hidden = !($('use-gauge').checked = prefs.gauge === true);
+}
+for (const k of ['pad', 'gauge']) $(`use-${k}`).onchange = (e) => {
+  prefs[k] = e.target.checked; applyPrefs();
+  try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch { /* 次に開いたときは初めの設定に戻る */ }
+};
+$('toggle').onclick = () => {
+  const p = $('panel'); p.hidden = !p.hidden;
+  $('toggle').setAttribute('aria-expanded', String(!p.hidden));
+};
+$('clear').onclick = () => { m = meter(); probe(); show(); save(); };
+$('start').onclick = () => { started = true; tapped(m); last = 0; labels(); say(game.over ? OVER : '画面のどこでも、上下左右にスワイプ'); show(); probe(); };
+$('copy').onclick = () => {
+  const text = report(), done = () => { $('m-note').textContent = 'コピーしました'; };
+  const fail = () => { $('m-note').textContent = text; };
+  try { navigator.clipboard.writeText(text).then(done, fail); } catch { fail(); }
+};
+addEventListener('pagehide', save);
+// 指が触れたことを別の経路でも数え、スワイプの数と見比べられるようにする
+addEventListener('touchstart', (e) => { if (!onButton(e)) m.touches += e.changedTouches?.length ?? 1; }, { passive: true });
+addEventListener('error', (e) => { trouble = String(e.message).slice(0, 80); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); last = 0; });
+
+// ---- 始まり ----
+function start(kept) {
+  const from = kept?.game ? kept : load(KEY);
+  const measured = restoreMeter(kept?.m ?? load(METER));
+  if (measured) { m = measured; m.loads++; }
+  game = restore(from?.game) ?? newGame();
+  previous = restore(from?.previous);
+  applyPrefs(); redraw(); show(); save();
+  const inBrowser = !framed && navigator.standalone === false; // iPhoneのSafariで、まだホーム画面から開いていない
+  $('home').hidden = !inBrowser;
+  if (started) say(game.over ? OVER : inBrowser ? '共有メニューから「ホーム画面に追加」できます' : game.moves ? '' : '画面のどこでも、上下左右にスワイプ');
+  probe();
+}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ game, previous, m }));
+if (hot?.ready) hot.ready(start); else start(hot?.data);
+
+// ---- 電波なしで開けるように控えを作る（置き場所に置いた版だけ） ----
+if (!framed && document.querySelector('link[rel=manifest]') && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => { /* 控えが作れなくても遊べる */ });
+  navigator.storage?.persist?.().catch(() => {});
+}
+</script>
+</body>
+</html>

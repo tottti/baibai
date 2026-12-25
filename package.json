@@ -1,0 +1,7 @@
+{
+  "name": "baibai",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node build.mjs && node --test test/*.test.js", "build": "node build.mjs" },
+  "devDependencies": { "jsdom": "^26.0.0" }
+}
