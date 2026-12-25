@@ -14,7 +14,11 @@ dd{margin:0;font-size:22px;line-height:1.1;font-weight:700}
 button{flex:1 1 auto;min-height:44px;padding:0 10px;border:0;border-radius:12px;background:var(--btn);color:var(--ink);font-family:inherit;font-size:15px;font-weight:600;line-height:1;touch-action:manipulation}
 button:active{opacity:.7}button:disabled{opacity:.4}
 button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-#toggle{flex:0 0 72px}#toggle[aria-expanded=true]{background:var(--board);color:#fff}
+#toggle{flex:0 0 56px}
+#sound{flex:0 0 48px;padding:0;display:grid;place-items:center}
+#sound svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}#sound path:first-child{stroke:none}
+#sound[aria-pressed=true] .cross,#sound[aria-pressed=false] .waves{display:none}
+#toggle[aria-expanded=true]{background:var(--board);color:#fff}
 #msg{margin:0;min-height:22px;text-align:center;font-size:15px;font-weight:600}
 .stage{flex:1 1 0;min-height:0;container-type:size;display:grid;place-items:center}
 .stage>*{grid-area:1/1}
@@ -45,6 +49,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 #gauge b{font-size:19px;line-height:1.2}
 #gauge i.ok{color:var(--good);font-weight:700}#gauge i.ng{color:var(--bad);font-weight:700}
 #m-note{margin:0;white-space:pre-line;-webkit-user-select:text;user-select:text}
+@media (max-width:350px){.tools{gap:6px}.tools button{padding:0 4px;font-size:14px}}
 @media (max-height:600px){h1{font-size:26px}main{gap:5px}#panel,#gauge{gap:5px;padding-top:5px}}
 @media (orientation:landscape) and (max-height:480px){
   main{max-width:900px;display:grid;grid-template:auto auto auto auto auto 1fr/1fr 1fr;column-gap:20px}

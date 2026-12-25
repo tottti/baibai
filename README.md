@@ -9,6 +9,7 @@
 - `src/game.js` ルール
 - `src/swipe.js` 指の動きを上下左右に変える
 - `src/meter.js` 軽さの計測
+- `src/sound.js` 音。録音は使わず計算で作る
 - `src/app.js` 画面
 - `src/sw.js` 電波なしで開くための控え
 - `src/colors.js` 配色。名前と配色は `src/config.json` で選ぶ

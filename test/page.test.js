@@ -3,12 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM, VirtualConsole } from 'jsdom';
+import { fakeAudio } from './fake-audio.js';
 
 const html = readFileSync(new URL('../dist/trial/index.html', import.meta.url), 'utf8')
   .replace(/<script type="module">([\s\S]*?)<\/script>/, (_, js) => `<script>(()=>{${js}})()</script>`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function open({ saved, measured, reduce = false, random } = {}) {
+function open({ saved, measured, reduce = false, random, audio, prefs } = {}) {
   const errors = [], virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (e) => errors.push(e));
   const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://example.test/', virtualConsole,
@@ -16,6 +17,8 @@ function open({ saved, measured, reduce = false, random } = {}) {
       w.matchMedia = () => ({ matches: reduce });
       if (saved) w.localStorage.setItem('app2048.v1', typeof saved === 'string' ? saved : JSON.stringify(saved));
       if (measured) w.localStorage.setItem('app2048.meter.v2', typeof measured === 'string' ? measured : JSON.stringify(measured));
+      if (audio) w.AudioContext = audio.Ctx;
+      if (prefs) w.localStorage.setItem('app2048.prefs.v1', JSON.stringify(prefs));
       if (random) w.Math.random = random;
       w.copied = null;
       Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: async (t) => { w.copied = t; } } });
@@ -180,7 +183,7 @@ test('設定で方向ボタンと計測を出し入れでき、開き直して�
   p.$('toggle').click(); assert.equal(p.$('panel').hidden, false); assert.equal(p.$('toggle').getAttribute('aria-expanded'), 'true');
   p.$('use-pad').click(); assert.equal(p.$('pad').hidden, false);
   p.d.querySelector('[data-dir=right]').click(); assert.equal(p.board()[0][3], 2);
-  assert.deepEqual(JSON.parse(p.w.localStorage.getItem('app2048.prefs.v1')), { pad: true, gauge: false }); p.close();
+  assert.deepEqual(JSON.parse(p.w.localStorage.getItem('app2048.prefs.v1')), { pad: true, gauge: false, sound: true }); p.close();
 });
 
 test('盤面と、できた数を読み上げ用に書く', async () => {
@@ -190,4 +193,23 @@ test('盤面と、できた数を読み上げ用に書く', async () => {
   assert.equal(p.$('board').getAttribute('aria-hidden'), 'true');
   for (const b of p.d.querySelectorAll('button')) assert.ok((b.getAttribute('aria-label') || b.textContent).trim());
   p.close();
+});
+
+test('滑ると小さな音、合体すると音が重なり、動かない向きでは鳴らない', async () => {
+  const audio = fakeAudio(), p = open({ audio, saved: saved([[2, 2, 0, 0], Z, Z, Z], { moves: 3 }), random: () => 0 }); await wait(1300);
+  assert.match(p.$('msg').textContent, /タップすると音が出ます/); p.ev('pointerdown', 9, 9, 77); p.ev('pointerup', 9, 9, 77); await wait(5); assert.equal(p.$('msg').textContent, '');
+  p.swipe('left'); assert.equal(audio.log.started.length, 2); p.swipe('left'); assert.equal(audio.log.started.length, 2); await wait(150);
+  p.swipe('down'); assert.equal(audio.log.started.length, 3); assert.deepEqual(p.errors, []); p.close();
+});
+test('音がまだ止められている間は案内が残り、遊びは進む', async () => {
+  const audio = fakeAudio(); audio.log.locked = true; const p = open({ audio, saved: saved([[2, 0, 0, 0], Z, Z, Z], { moves: 3 }) }); await wait(1300);
+  p.swipe('right'); assert.equal(p.board()[0][3], 2); assert.match(p.$('msg').textContent, /タップすると/); assert.equal(audio.log.started.length, 0);
+  p.$('sound').click(); p.swipe('left'); assert.equal(p.$('msg').textContent, ''); p.close();
+});
+test('音の入り切りは覚えていて、切ると一切鳴らない。盤面と最高点は変わらない', async () => {
+  const audio = fakeAudio(), p = open({ audio, saved: saved([[2, 2, 0, 0], Z, Z, Z], { best: 900 }) }); await wait(1300);
+  p.$('sound').click(); assert.equal(p.$('sound').getAttribute('aria-pressed'), 'false'); p.swipe('left'); assert.equal(audio.log.started.length, 0);
+  const prefs = JSON.parse(p.w.localStorage.getItem('app2048.prefs.v1')); assert.equal(prefs.sound, false); assert.equal(p.$('best').textContent, '900'); p.close();
+  const q = open({ audio: fakeAudio(), prefs }); assert.equal(q.$('sound').getAttribute('aria-pressed'), 'false'); q.close();
+  const old = open({ prefs: { pad: true, gauge: false } }); assert.equal(old.$('sound').getAttribute('aria-pressed'), 'true', '前の版の設定なら音は入'); assert.equal(old.$('pad').hidden, false); old.close();
 });

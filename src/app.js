@@ -1,5 +1,6 @@
 import { newGame, move, restore, grid, SIZE } from './game.js';
 import { swipeTracker } from './swipe.js';
+import { sound } from './sound.js';
 import { meter, restoreMeter, addGap, addIdle, addReaction, tapped, summary, TARGET } from './meter.js';
 
 const SLIDE = 100; // ミリ秒。style.cssの.tileと合わせる
@@ -12,6 +13,7 @@ const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matche
 const framed = window.self !== window.top;
 let started = !framed;
 const tilesBox = $('tiles');
+const audio = sound({ AudioContext: window.AudioContext });
 
 let game, previous = null;   // previous = 1手戻すための盤面
 let m = meter();
@@ -75,7 +77,10 @@ function labels() {
   $('again').hidden = !game.over || !started;
   $('start').hidden = started;
 }
-function say(text) { $('msg').textContent = text; }
+const TAP = '画面を1回軽くタップすると音が出ます';
+/** 何も知らせることがないとき、音がまだ止められていれば出し方を伝える */
+function say(text) { $('msg').textContent = text || (started && audio.locked ? TAP : ''); }
+audio.onchange = () => { if ($('msg').textContent === TAP) say(''); };
 const OVER = '動かせなくなりました。1手戻すこともできます';
 
 /** 動けない向きのときも、指が届いたことが分かるように盤を少しだけ揺らす */
@@ -123,6 +128,7 @@ function play(dir, stamp) {
     return;
   }
   previous = before; game = r.state;
+  audio.play(r.merges.map((g) => g.value), { reached: r.justReached, meet: calm.matches ? 0 : SLIDE / 1000 });
   watchFrames(stamp);
   for (const t of game.tiles) {
     if (t === r.spawned) continue;
@@ -228,15 +234,27 @@ $('pad').onclick = (e) => {
   const dir = e.target.closest('button')?.dataset.dir;
   if (dir) play(dir, e.timeStamp);
 };
-const prefs = { pad: false, gauge: false, ...load(PREFS) };
+const prefs = { pad: false, gauge: false, sound: true, ...load(PREFS) };
 function applyPrefs() {
   $('pad').hidden = !($('use-pad').checked = prefs.pad === true);
   $('gauge').hidden = !($('use-gauge').checked = prefs.gauge === true);
+  $('sound').setAttribute('aria-pressed', String(prefs.sound !== false));
+  audio.set(prefs.sound !== false);
 }
 for (const k of ['pad', 'gauge']) $(`use-${k}`).onchange = (e) => {
-  prefs[k] = e.target.checked; applyPrefs();
-  try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch { /* 次に開いたときは初めの設定に戻る */ }
+  prefs[k] = e.target.checked; applyPrefs(); keepPrefs();
 };
+function keepPrefs() {
+  try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch { /* 次に開いたときは初めの設定に戻る */ }
+}
+$('sound').onclick = () => {
+  prefs.sound = prefs.sound === false; applyPrefs(); keepPrefs(); audio.wake();
+  say(prefs.sound ? '音を入れました' : '音を切りました');
+  if (prefs.sound) setTimeout(() => audio.play([8], { meet: 0.05 }), 60); // どんな音か、その場で聞けるように
+};
+// iPhoneはタップでしか音を許さない。スワイプの終わりでは解けないので、届く合図すべてで試す
+// https://bugs.webkit.org/show_bug.cgi?id=248265
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(type, () => audio.wake(), { passive: true });
 $('toggle').onclick = () => {
   const p = $('panel'); p.hidden = !p.hidden;
   $('toggle').setAttribute('aria-expanded', String(!p.hidden));
@@ -252,7 +270,7 @@ addEventListener('pagehide', save);
 // 指が触れたことを別の経路でも数え、スワイプの数と見比べられるようにする
 addEventListener('touchstart', (e) => { if (!onButton(e)) m.touches += e.changedTouches?.length ?? 1; }, { passive: true });
 addEventListener('error', (e) => { trouble = String(e.message).slice(0, 80); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); last = 0; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); audio.rest(); } else audio.wake(); last = 0; });
 
 // ---- 始まり ----
 function start(kept) {
@@ -266,6 +284,7 @@ function start(kept) {
   $('home').hidden = !inBrowser;
   if (started) say(game.over ? OVER : inBrowser ? '共有メニューから「ホーム画面に追加」できます' : game.moves ? '' : '画面のどこでも、上下左右にスワイプ');
   probe();
+  setTimeout(audio.prepare, 700); // 開いた直後の描画と計測が終わってから音を作る
 }
 const hot = window.claude?.hot;
 hot?.snapshot?.(() => ({ game, previous, m }));
