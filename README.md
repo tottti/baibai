@@ -13,6 +13,7 @@
 - `src/solver.js` おすすめの手を探す。新しいタイルの出方を平均しながら先を読む
 - `src/thinker.js` 考える作業を画面とは別に動かす
 - `src/app.js` 画面
+- `table.gz` 自分どうしの対局から学んだ、盤面の良さの表。`learn/` で作る
 - `strength.mjs` おすすめの手だけで最後まで遊ばせて、強さを測る
 - `src/sw.js` 電波なしで開くための控え
 - `src/colors.js` 配色。名前と配色は `src/config.json` で選ぶ

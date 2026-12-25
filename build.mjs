@@ -1,7 +1,7 @@
 // 2種類を作る。縮めたり変換したりはしない。
 //   dist/trial/index.html … claude.aiで試すための1枚
 //   docs/                 … GitHub Pagesに置く一式。ホーム画面からの起動と電波なしに対応
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -26,11 +26,16 @@ const siteHead = `<meta name="theme-color" media="(prefers-color-scheme: light)"
 const page = ({ title, head, fit }) => read('index.html').replaceAll('{{title}}', title).replaceAll('{{name}}', name)
   .replace('{{fit}}', fit).replace('<!--{{head}}-->', head).replace('/*{{style}}*/', () => css).replace('/*{{app}}*/', () => `\n${app}`);
 
+// 学んだ表。名前に中身の印を入れ、変わったら取り込み直されるようにする。試すための1枚には入れない
+const table = readFileSync(here('table.gz')), tableName = `table-${createHash('sha256').update(table).digest('hex').slice(0, 10)}.bin`;
+const withTable = (h, on) => h.replace('{{table}}', on ? `./${tableName}` : '').replace('{{tableMB}}', on ? (table.length / 1e6).toFixed(1) : '0');
 mkdirSync(here('dist/trial/'), { recursive: true });
 mkdirSync(here('docs/'), { recursive: true });
-writeFileSync(here('dist/trial/index.html'), page({ title: '2048アプリ 試作', head: '<meta name="claude:search" content="スワイプで同じ数字のタイルを合体させる4×4の数字パズル、2048の試作。得点、1手戻す、新しいゲームのほか、設定で方向ボタンと軽さの計測を出せる。盤面の読み上げにも対応している。">', fit: '' }));
+writeFileSync(here('dist/trial/index.html'), withTable(page({ title: '2048アプリ 試作', head: '<meta name="claude:search" content="スワイプで同じ数字のタイルを合体させる4×4の数字パズル、2048の試作。得点、1手戻す、新しいゲームのほか、設定で方向ボタンと軽さの計測を出せる。盤面の読み上げにも対応している。">', fit: '' }), false));
 
-const html = page({ title: name, head: siteHead, fit: ', viewport-fit=cover' });
+const html = withTable(page({ title: name, head: siteHead, fit: ', viewport-fit=cover' }), true);
+for (const f of readdirSync(here('docs/'))) if (/^table-\w+\.bin$/.test(f) && f !== tableName) unlinkSync(here(`docs/${f}`));
+writeFileSync(here(`docs/${tableName}`), table);
 const manifest = JSON.stringify({ name, short_name: name, lang: 'ja', start_url: './', scope: './', display: 'standalone', orientation: 'portrait',
   background_color: c.light.bg, theme_color: c.light.bg,
   icons: [192, 512].map((n) => ({ src: `./icon-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any maskable' })) }, null, 2);

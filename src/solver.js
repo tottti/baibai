@@ -1,22 +1,27 @@
 // おすすめの手を探す部分。新しいタイルの出方をすべて（2が90%、4が10%で）見込み、平均していちばん良くなる向きを選ぶ。
 // 新しいタイルは運なので「必ず正解」ではない。画面の動きを止めないよう、別の作業場（Worker）に丸ごと渡せる1つの関数にしている。
 
-export function solver(weights) {
+// 盤面の良さは2通りで見る。
+//   学んだ表（learned）があるとき：自分どうしの対局から学んだ、6マスの形4種類の表。これから入る得点の見込みを表す。
+//   ないとき：空き、合体できる組、並びを手で決めた式で点にする。表を取り込むまでと、取り込めない環境で使う。
+
+export function solver(learned) {
   // 盤面は1行を16ビット（1マス4ビット、2の何乗か）にして4行で持つ。1行ごとの答えは先に全部計算しておく。
-  const W = { empty: 270, merge: 700, order: 47, orderPow: 4, load: 11, loadPow: 3.5, alive: 200000, ...weights };
+  const W = { empty: 270, merge: 700, order: 47, orderPow: 4, load: 11, loadPow: 3.5, alive: 200000 };
   const left = new Uint16Array(65536), right = new Uint16Array(65536), worth = new Float64Array(65536);
+  const back = new Uint16Array(65536), gains = new Float64Array(65536); // 裏返した行、寄せたときに入る得点（学んだ表のときだけ使う）
   const flip = (r) => ((r & 15) << 12) | ((r & 240) << 4) | ((r >> 4) & 240) | (r >> 12);
   const orderPow = Array.from({ length: 16 }, (_, n) => n ** W.orderPow), loadPow = Array.from({ length: 16 }, (_, n) => n ** W.loadPow);
   for (let row = 0; row < 65536; row++) {
     const c = [row >> 12, (row >> 8) & 15, (row >> 4) & 15, row & 15];
     // 左へ寄せる
-    const out = []; let last = 0;
+    const out = []; let last = 0, got = 0;
     for (const n of c) {
       if (!n) continue;
-      if (last === n && n < 15) { out[out.length - 1] = n + 1; last = 0; } else { out.push(n); last = n; }
+      if (last === n && n < 15) { out[out.length - 1] = n + 1; got += 2 ** (n + 1); last = 0; } else { out.push(n); last = n; }
     }
     const to = ((out[0] ?? 0) << 12) | ((out[1] ?? 0) << 8) | ((out[2] ?? 0) << 4) | (out[3] ?? 0);
-    left[row] = to; right[flip(row)] = flip(to);
+    left[row] = to; right[flip(row)] = flip(to); back[row] = flip(row); if (learned) gains[row] = got;
     // 良さ：空きと合体できる組が多く、大きさの順に並び、小さな札が散らばっていないほど高い
     let empty = 0, merge = 0, load = 0, down = 0, up = 0;
     for (let i = 0; i < 4; i++) {
@@ -31,7 +36,7 @@ export function solver(weights) {
   // 同じ盤面を二度調べないための控え
   let rare = 0.002; // これより起きにくい先は読まない。4が出る場合は、もう少し早く省く
   const SLOTS = 1 << 17, keyA = new Int32Array(SLOTS), keyB = new Int32Array(SLOTS), keyD = new Int32Array(SLOTS), kept = new Float64Array(SLOTS);
-  let round = 0, nodes = 0, limit = 0, stopAt = 0, stopped = false;
+  let round = 0, nodes = 0, look = 0, limit = 0, stopAt = 0, stopped = false;
   const turnA = (a, b) => { // 縦横を入れ替えた盤の上2行
     const p = a >>> 16, q = a & 65535, r = b >>> 16, s = b & 65535;
     return ((p & 0xf000) | ((q >> 4) & 0xf00) | ((r >> 8) & 0xf0) | (s >> 12)) << 16 | ((p << 4) & 0xf000) | (q & 0xf00) | ((r >> 4) & 0xf0) | ((s >> 8) & 15);
@@ -43,26 +48,52 @@ export function solver(weights) {
   const by = (table, x) => (table[x >>> 16] << 16) | table[x & 65535];
   const rows = (a, b) => worth[a >>> 16] + worth[a & 65535] + worth[b >>> 16] + worth[b & 65535];
 
+  // 学んだ表で見る。4種類の形を、上下左右の向きと裏返しの8通りずつ、あわせて32か所から引いて足す。
+  // 16384ができてからは別の表に替える（その先は、同じ並びでも値打ちが変わるため）
+  // 表は1か所1バイトの番号で、番号の表す値(book)は、段と形と1マス目の数ごとに別に持つ
+  const LATE = 1 << 26, codes = learned?.codes, book = learned?.book;
+  const at = (i) => book[((i >> 20) << 8) | codes[i]];
+  const four = (z, p, q, r, s) => at(z | (p << 8) | (q >> 8)) + at(z | (s << 8) | (r >> 8))
+    + at(z | 0x1000000 | (q << 8) | (r >> 8)) + at(z | 0x1000000 | (r << 8) | (q >> 8))
+    + at(z | 0x2000000 | ((p >> 4) << 12) | (q >> 4)) + at(z | 0x2000000 | ((s >> 4) << 12) | (r >> 4))
+    + at(z | 0x3000000 | ((q >> 4) << 12) | (r >> 4)) + at(z | 0x3000000 | ((r >> 4) << 12) | (q >> 4));
+  const both = (z, a, b) => { const p = a >>> 16, q = a & 65535, r = b >>> 16, s = b & 65535; return four(z, p, q, r, s) + four(z, back[p], back[q], back[r], back[s]); };
+  const has14 = (x) => x & (x << 1) & (x << 2) & 0x88888888; // 16384か32768のマスがある
+  const value = (a, b) => {
+    if (!codes) return rows(a, b) + rows(turnA(a, b), turnB(a, b));
+    const z = (has14(a) | has14(b)) !== 0 ? LATE : 0;
+    return both(z, a, b) + both(z, turnA(a, b), turnB(a, b));
+  };
+  const gain = (a, b) => gains[a >>> 16] + gains[a & 65535] + gains[b >>> 16] + gains[b & 65535];
+
   /** 自分の番：いちばん良い向きの値。動けなければ0 */
   function mine(a, b, depth, chance) {
-    let top = 0;
+    let top = 0, g = gain(a, b);
     let x = by(left, a), y = by(left, b);
-    if (x !== a || y !== b) top = Math.max(top, luck(x, y, depth, chance));
+    if (x !== a || y !== b) top = Math.max(top, g + luck(x, y, depth, chance));
     x = by(right, a); y = by(right, b);
-    if (x !== a || y !== b) top = Math.max(top, luck(x, y, depth, chance));
+    if (x !== a || y !== b) top = Math.max(top, g + luck(x, y, depth, chance));
     const p = turnA(a, b), q = turnB(a, b);
-    x = by(left, p); y = by(left, q);
-    if (x !== p || y !== q) top = Math.max(top, luck(x, y, depth, chance)); // 良さは縦横を入れ替えても同じ
+    g = gain(p, q); x = by(left, p); y = by(left, q);
+    if (x !== p || y !== q) top = Math.max(top, g + luck(x, y, depth, chance)); // 良さは縦横を入れ替えても同じ
     x = by(right, p); y = by(right, q);
-    if (x !== p || y !== q) top = Math.max(top, luck(x, y, depth, chance));
+    if (x !== p || y !== q) top = Math.max(top, g + luck(x, y, depth, chance));
     return top;
   }
   /** 新しいタイルの番：出方ごとの平均 */
   function luck(a, b, depth, chance) {
-    if (depth <= 0 || chance < rare) { nodes++; return rows(a, b) + rows(turnA(a, b), turnB(a, b)); }
     if (stopped) return 0;
-    if (nodes > limit || ((nodes & 1023) < 8 && Date.now() > stopAt)) { stopped = true; return 0; }
-    const slot = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b ^ (b >>> 15), 0x85ebca6b)) >>> 15, tag = round * 64 + depth;
+    const slot = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b ^ (b >>> 15), 0x85ebca6b)) >>> 15;
+    if (depth <= 0 || chance < rare) {
+      if (codes && keyA[slot] === a && keyB[slot] === b && keyD[slot] === -1) return kept[slot];
+      nodes++;
+      if (!codes) return value(a, b);
+      const v = value(a, b);
+      if (keyD[slot] < round * 64) { keyA[slot] = a; keyB[slot] = b; keyD[slot] = -1; kept[slot] = v; }
+      return v;
+    }
+    if (nodes > limit || (nodes >= look && (look = nodes + 512, Date.now() > stopAt))) { stopped = true; return 0; }
+    const tag = round * 64 + depth;
     if (keyA[slot] === a && keyB[slot] === b && keyD[slot] === tag) return kept[slot];
     let empty = 0;
     for (let s = 0; s < 32; s += 4) { if (!((a >>> s) & 15)) empty++; if (!((b >>> s) & 15)) empty++; }
@@ -87,15 +118,15 @@ export function solver(weights) {
     const pack = (i) => (n[i] << 12) | (n[i + 1] << 8) | (n[i + 2] << 4) | n[i + 3];
     const a = (pack(0) << 16) | pack(4), b = (pack(8) << 16) | pack(12), p = turnA(a, b), q = turnB(a, b);
     const ways = [['left', a, b, left], ['right', a, b, right], ['up', p, q, left], ['down', p, q, right]]
-      .map(([dir, x, y, t]) => ({ dir, moved: by(t, x) !== x || by(t, y) !== y, a: by(t, x), b: by(t, y), value: 0 })).filter((w) => w.moved);
+      .map(([dir, x, y, t]) => ({ dir, moved: by(t, x) !== x || by(t, y) !== y, a: by(t, x), b: by(t, y), gain: gain(x, y), value: 0 })).filter((w) => w.moved);
     if (!ways.length) return { dir: null, depth: 0, nodes: 0 };
-    nodes = 0; rare = unlikely; limit = work; stopAt = Date.now() + time; stopped = false;
+    nodes = 0; look = 0; rare = unlikely; limit = work; stopAt = Date.now() + time; stopped = false;
     let depth = 0, pick = ways[0];
     // 浅い読みから1手ずつ深くし、時間か量の上限に来たらそこで止める
     while (depth < 14 && (ways.length > 1 || !depth)) {
       round = (round + 1) & 0xffffff;
       const values = [];
-      for (const w of ways) { const v = luck(w.a, w.b, depth, 1); if (stopped) break; values.push(v); }
+      for (const w of ways) { const v = w.gain + luck(w.a, w.b, depth, 1); if (stopped) break; values.push(v); }
       // 途中までしか読めなくても、2つ以上比べられたなら、その中のいちばん良い向きにする
       if (stopped) { if (values.length > 1) pick = ways[values.indexOf(Math.max(...values))]; break; }
       ways.forEach((w, i) => { w.value = values[i]; });

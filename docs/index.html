@@ -75,10 +75,12 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 #panel input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--board)}
 #home{grid-column:1/-1;margin:0;font-size:13px;color:var(--soft)}
 /* おすすめの向き。盤の上に重ねるだけで、指は受けない */
-#tip{z-index:2;width:44cqmin;height:44cqmin;pointer-events:none;opacity:.92}
+#tip{z-index:2;width:44cqmin;height:44cqmin;pointer-events:none;opacity:.84}
 #tip svg{display:block;width:100%;height:100%;filter:drop-shadow(0 1px 5px #000a)}
 #tip path{fill:#fff;stroke:#10202f;stroke-width:2.5;stroke-linejoin:round}
 .under button{min-height:46px}#run{flex:0 0 76px}
+#get{flex:none;background:none;box-shadow:inset 0 0 0 1.5px var(--soft);font-size:14px}
+.note{margin:0;text-align:center;font-size:13px;color:var(--soft)}
 #pad{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 #pad button{min-height:52px;font-size:22px}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -132,6 +134,8 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
     <button id="pace" type="button">速さ ふつう</button>
     <button id="mine" type="button">自分の盤面へ</button>
   </div>
+  <button id="get" type="button" hidden></button>
+  <p id="note" class="note" hidden></p>
   <p id="read" class="sr" aria-live="polite"></p>
   <div id="pad" role="group" aria-label="動かす向き" hidden>
     <button type="button" data-dir="left" aria-label="左へ">←</button>
@@ -522,22 +526,27 @@ function sound({ AudioContext: Ctx = globalThis.AudioContext, session = globalTh
 // おすすめの手を探す部分。新しいタイルの出方をすべて（2が90%、4が10%で）見込み、平均していちばん良くなる向きを選ぶ。
 // 新しいタイルは運なので「必ず正解」ではない。画面の動きを止めないよう、別の作業場（Worker）に丸ごと渡せる1つの関数にしている。
 
-function solver(weights) {
+// 盤面の良さは2通りで見る。
+//   学んだ表（learned）があるとき：自分どうしの対局から学んだ、6マスの形4種類の表。これから入る得点の見込みを表す。
+//   ないとき：空き、合体できる組、並びを手で決めた式で点にする。表を取り込むまでと、取り込めない環境で使う。
+
+function solver(learned) {
   // 盤面は1行を16ビット（1マス4ビット、2の何乗か）にして4行で持つ。1行ごとの答えは先に全部計算しておく。
-  const W = { empty: 270, merge: 700, order: 47, orderPow: 4, load: 11, loadPow: 3.5, alive: 200000, ...weights };
+  const W = { empty: 270, merge: 700, order: 47, orderPow: 4, load: 11, loadPow: 3.5, alive: 200000 };
   const left = new Uint16Array(65536), right = new Uint16Array(65536), worth = new Float64Array(65536);
+  const back = new Uint16Array(65536), gains = new Float64Array(65536); // 裏返した行、寄せたときに入る得点（学んだ表のときだけ使う）
   const flip = (r) => ((r & 15) << 12) | ((r & 240) << 4) | ((r >> 4) & 240) | (r >> 12);
   const orderPow = Array.from({ length: 16 }, (_, n) => n ** W.orderPow), loadPow = Array.from({ length: 16 }, (_, n) => n ** W.loadPow);
   for (let row = 0; row < 65536; row++) {
     const c = [row >> 12, (row >> 8) & 15, (row >> 4) & 15, row & 15];
     // 左へ寄せる
-    const out = []; let last = 0;
+    const out = []; let last = 0, got = 0;
     for (const n of c) {
       if (!n) continue;
-      if (last === n && n < 15) { out[out.length - 1] = n + 1; last = 0; } else { out.push(n); last = n; }
+      if (last === n && n < 15) { out[out.length - 1] = n + 1; got += 2 ** (n + 1); last = 0; } else { out.push(n); last = n; }
     }
     const to = ((out[0] ?? 0) << 12) | ((out[1] ?? 0) << 8) | ((out[2] ?? 0) << 4) | (out[3] ?? 0);
-    left[row] = to; right[flip(row)] = flip(to);
+    left[row] = to; right[flip(row)] = flip(to); back[row] = flip(row); if (learned) gains[row] = got;
     // 良さ：空きと合体できる組が多く、大きさの順に並び、小さな札が散らばっていないほど高い
     let empty = 0, merge = 0, load = 0, down = 0, up = 0;
     for (let i = 0; i < 4; i++) {
@@ -552,7 +561,7 @@ function solver(weights) {
   // 同じ盤面を二度調べないための控え
   let rare = 0.002; // これより起きにくい先は読まない。4が出る場合は、もう少し早く省く
   const SLOTS = 1 << 17, keyA = new Int32Array(SLOTS), keyB = new Int32Array(SLOTS), keyD = new Int32Array(SLOTS), kept = new Float64Array(SLOTS);
-  let round = 0, nodes = 0, limit = 0, stopAt = 0, stopped = false;
+  let round = 0, nodes = 0, look = 0, limit = 0, stopAt = 0, stopped = false;
   const turnA = (a, b) => { // 縦横を入れ替えた盤の上2行
     const p = a >>> 16, q = a & 65535, r = b >>> 16, s = b & 65535;
     return ((p & 0xf000) | ((q >> 4) & 0xf00) | ((r >> 8) & 0xf0) | (s >> 12)) << 16 | ((p << 4) & 0xf000) | (q & 0xf00) | ((r >> 4) & 0xf0) | ((s >> 8) & 15);
@@ -564,26 +573,52 @@ function solver(weights) {
   const by = (table, x) => (table[x >>> 16] << 16) | table[x & 65535];
   const rows = (a, b) => worth[a >>> 16] + worth[a & 65535] + worth[b >>> 16] + worth[b & 65535];
 
+  // 学んだ表で見る。4種類の形を、上下左右の向きと裏返しの8通りずつ、あわせて32か所から引いて足す。
+  // 16384ができてからは別の表に替える（その先は、同じ並びでも値打ちが変わるため）
+  // 表は1か所1バイトの番号で、番号の表す値(book)は、段と形と1マス目の数ごとに別に持つ
+  const LATE = 1 << 26, codes = learned?.codes, book = learned?.book;
+  const at = (i) => book[((i >> 20) << 8) | codes[i]];
+  const four = (z, p, q, r, s) => at(z | (p << 8) | (q >> 8)) + at(z | (s << 8) | (r >> 8))
+    + at(z | 0x1000000 | (q << 8) | (r >> 8)) + at(z | 0x1000000 | (r << 8) | (q >> 8))
+    + at(z | 0x2000000 | ((p >> 4) << 12) | (q >> 4)) + at(z | 0x2000000 | ((s >> 4) << 12) | (r >> 4))
+    + at(z | 0x3000000 | ((q >> 4) << 12) | (r >> 4)) + at(z | 0x3000000 | ((r >> 4) << 12) | (q >> 4));
+  const both = (z, a, b) => { const p = a >>> 16, q = a & 65535, r = b >>> 16, s = b & 65535; return four(z, p, q, r, s) + four(z, back[p], back[q], back[r], back[s]); };
+  const has14 = (x) => x & (x << 1) & (x << 2) & 0x88888888; // 16384か32768のマスがある
+  const value = (a, b) => {
+    if (!codes) return rows(a, b) + rows(turnA(a, b), turnB(a, b));
+    const z = (has14(a) | has14(b)) !== 0 ? LATE : 0;
+    return both(z, a, b) + both(z, turnA(a, b), turnB(a, b));
+  };
+  const gain = (a, b) => gains[a >>> 16] + gains[a & 65535] + gains[b >>> 16] + gains[b & 65535];
+
   /** 自分の番：いちばん良い向きの値。動けなければ0 */
   function mine(a, b, depth, chance) {
-    let top = 0;
+    let top = 0, g = gain(a, b);
     let x = by(left, a), y = by(left, b);
-    if (x !== a || y !== b) top = Math.max(top, luck(x, y, depth, chance));
+    if (x !== a || y !== b) top = Math.max(top, g + luck(x, y, depth, chance));
     x = by(right, a); y = by(right, b);
-    if (x !== a || y !== b) top = Math.max(top, luck(x, y, depth, chance));
+    if (x !== a || y !== b) top = Math.max(top, g + luck(x, y, depth, chance));
     const p = turnA(a, b), q = turnB(a, b);
-    x = by(left, p); y = by(left, q);
-    if (x !== p || y !== q) top = Math.max(top, luck(x, y, depth, chance)); // 良さは縦横を入れ替えても同じ
+    g = gain(p, q); x = by(left, p); y = by(left, q);
+    if (x !== p || y !== q) top = Math.max(top, g + luck(x, y, depth, chance)); // 良さは縦横を入れ替えても同じ
     x = by(right, p); y = by(right, q);
-    if (x !== p || y !== q) top = Math.max(top, luck(x, y, depth, chance));
+    if (x !== p || y !== q) top = Math.max(top, g + luck(x, y, depth, chance));
     return top;
   }
   /** 新しいタイルの番：出方ごとの平均 */
   function luck(a, b, depth, chance) {
-    if (depth <= 0 || chance < rare) { nodes++; return rows(a, b) + rows(turnA(a, b), turnB(a, b)); }
     if (stopped) return 0;
-    if (nodes > limit || ((nodes & 1023) < 8 && Date.now() > stopAt)) { stopped = true; return 0; }
-    const slot = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b ^ (b >>> 15), 0x85ebca6b)) >>> 15, tag = round * 64 + depth;
+    const slot = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b ^ (b >>> 15), 0x85ebca6b)) >>> 15;
+    if (depth <= 0 || chance < rare) {
+      if (codes && keyA[slot] === a && keyB[slot] === b && keyD[slot] === -1) return kept[slot];
+      nodes++;
+      if (!codes) return value(a, b);
+      const v = value(a, b);
+      if (keyD[slot] < round * 64) { keyA[slot] = a; keyB[slot] = b; keyD[slot] = -1; kept[slot] = v; }
+      return v;
+    }
+    if (nodes > limit || (nodes >= look && (look = nodes + 512, Date.now() > stopAt))) { stopped = true; return 0; }
+    const tag = round * 64 + depth;
     if (keyA[slot] === a && keyB[slot] === b && keyD[slot] === tag) return kept[slot];
     let empty = 0;
     for (let s = 0; s < 32; s += 4) { if (!((a >>> s) & 15)) empty++; if (!((b >>> s) & 15)) empty++; }
@@ -608,15 +643,15 @@ function solver(weights) {
     const pack = (i) => (n[i] << 12) | (n[i + 1] << 8) | (n[i + 2] << 4) | n[i + 3];
     const a = (pack(0) << 16) | pack(4), b = (pack(8) << 16) | pack(12), p = turnA(a, b), q = turnB(a, b);
     const ways = [['left', a, b, left], ['right', a, b, right], ['up', p, q, left], ['down', p, q, right]]
-      .map(([dir, x, y, t]) => ({ dir, moved: by(t, x) !== x || by(t, y) !== y, a: by(t, x), b: by(t, y), value: 0 })).filter((w) => w.moved);
+      .map(([dir, x, y, t]) => ({ dir, moved: by(t, x) !== x || by(t, y) !== y, a: by(t, x), b: by(t, y), gain: gain(x, y), value: 0 })).filter((w) => w.moved);
     if (!ways.length) return { dir: null, depth: 0, nodes: 0 };
-    nodes = 0; rare = unlikely; limit = work; stopAt = Date.now() + time; stopped = false;
+    nodes = 0; look = 0; rare = unlikely; limit = work; stopAt = Date.now() + time; stopped = false;
     let depth = 0, pick = ways[0];
     // 浅い読みから1手ずつ深くし、時間か量の上限に来たらそこで止める
     while (depth < 14 && (ways.length > 1 || !depth)) {
       round = (round + 1) & 0xffffff;
       const values = [];
-      for (const w of ways) { const v = luck(w.a, w.b, depth, 1); if (stopped) break; values.push(v); }
+      for (const w of ways) { const v = w.gain + luck(w.a, w.b, depth, 1); if (stopped) break; values.push(v); }
       // 途中までしか読めなくても、2つ以上比べられたなら、その中のいちばん良い向きにする
       if (stopped) { if (values.length > 1) pick = ways[values.indexOf(Math.max(...values))]; break; }
       ways.forEach((w, i) => { w.value = values[i]; });
@@ -629,10 +664,36 @@ function solver(weights) {
 // ===== thinker.js =====
 // 考える作業を、画面とは別の作業場（Worker）で動かす。作業場が使えないときだけ、少ない量で画面の側で考える。
 
-const ROOM = `const best=(${solver})();onmessage=(e)=>{const{id,cells,options}=e.data;postMessage({id,...best(cells,options)})};`;
+/** 作業場の中身。はじめは手で決めた式で考え、学んだ表を取り込めたら、そちらに替える */
+function roomWork(solver) {
+  const BOOK = 128 * 256 * 4; // はじめの部分は番号の表す値、残りは番号
+  let best = solver(), learnt = false;
+  async function table({ url, size, store }) {
+    const cache = await caches.open(store + url).catch(() => null);
+    let file = await cache?.match(url).then((r) => r?.blob());
+    if (!file) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(String(res.status));
+      const parts = [], from = res.body.getReader(); let got = 0, told = 0;
+      for (;;) { const { done, value } = await from.read(); if (done) break; parts.push(value); got += value.length; if (got - told > size / 50) { told = got; postMessage({ progress: got / size }); } }
+      file = new Blob(parts);
+      await cache?.put(url, new Response(file)).catch(() => {}); // 次からは電波なしでも使える
+    }
+    const all = new Uint8Array(BOOK + (1 << 27)), from = file.stream().pipeThrough(new DecompressionStream('gzip')).getReader(); let n = 0;
+    for (;;) { const { done, value } = await from.read(); if (done) break; all.set(value, n); n += value.length; }
+    if (n !== all.length) throw new Error('size');
+    best = solver({ book: new Float32Array(all.buffer, 0, BOOK / 4), codes: all.subarray(BOOK) }); learnt = true;
+    for (const k of await caches.keys().catch(() => [])) if (k.startsWith(store) && k !== store + url) await caches.delete(k);
+  }
+  onmessage = (e) => {
+    const { id, cells, options, load } = e.data;
+    if (load) table(load).then(() => postMessage({ learned: true }), async () => { await caches.delete(load.store + load.url).catch(() => {}); postMessage({ learned: false }); });
+    else postMessage({ id, ...best(cells, learnt ? { ...options, ...options.table } : options) });
+  };
+}
 
-function thinker({ Room = globalThis.Worker, patience = 4000 } = {}) {
-  let room = null, broken = !Room, here = null, last = 0, fails = 0;
+function thinker({ Room = globalThis.Worker, patience = 6000 } = {}) {
+  let room = null, broken = !Room, here = null, last = 0, fails = 0, load = null, tell = () => {};
   const waiting = new Map();
   const alone = (cells) => (here ??= solver())(cells, { work: 20000, time: 30 });
   const send = (id, w) => { w.timer = setTimeout(trouble, patience); room.postMessage({ id, cells: w.cells, options: w.options }); };
@@ -647,28 +708,42 @@ function thinker({ Room = globalThis.Worker, patience = 4000 } = {}) {
   function open() {
     if (room || broken) return;
     try {
-      const mine = room = new Room(URL.createObjectURL(new Blob([ROOM], { type: 'text/javascript' })));
+      const mine = room = new Room(URL.createObjectURL(new Blob([`(${roomWork})(${solver})`], { type: 'text/javascript' })));
       room.onerror = () => { if (room === mine) trouble(); };
-      room.onmessage = (e) => { const w = waiting.get(e.data.id); if (!w || room !== mine) return; fails = 0; waiting.delete(e.data.id); clearTimeout(w.timer); w.done(e.data); };
+      room.onmessage = (e) => {
+        if (room !== mine) return;
+        if (e.data.progress) { tell({ progress: Math.min(1, e.data.progress) }); return; }
+        if (e.data.learned !== undefined) { if (!e.data.learned) load = null; tell({ learned: e.data.learned }); return; }
+        const w = waiting.get(e.data.id); if (!w) return;
+        fails = 0; waiting.delete(e.data.id); clearTimeout(w.timer); w.done(e.data);
+      };
+      if (load) room.postMessage({ load });
     } catch { room = null; broken = true; }
   }
   /** cells = 16マスの値。答えは { dir }。動かせなければdirはnull */
-  return function think(cells, options) {
+  function think(cells, options) {
     open();
     if (broken) return Promise.resolve(alone(cells));
     return new Promise((done) => { const id = ++last, w = { cells, options: { ...options, sound: undefined }, done }; waiting.set(id, w); send(id, w); });
+  }
+  /** 学んだ表を取り込む。取り込む間も、そのまま考えられる */
+  think.learn = (from, onTell) => {
+    if (load) return;
+    const had = !!room; load = from; tell = onTell; open();
+    if (broken) { load = null; tell({ learned: false }); } else if (had) room.postMessage({ load });
   };
+  return think;
 }
 
 // ===== app.js =====
 
-// 考える量(work)と時間の上限(time)。everyは自動で遊ぶときの1手の間隔(ミリ秒)
-const HINT = { work: 3000000, time: 500, unlikely: 0.0003 };
+// 考える量(work)と時間の上限(time、ミリ秒)。tableは学んだ表を取り込んだあとの量。everyは自動で遊ぶときの1手の間隔
+const HINT = { work: 3000000, time: 500, unlikely: 0.0003, table: { work: 500000, unlikely: 0.001 } };
 const PACES = [
-  { name: 'ゆっくり', every: 500, work: 1000000, time: 300, unlikely: 0.0005 },
-  { name: 'ふつう', every: 220, work: 1000000, time: 150, unlikely: 0.0005 },
-  { name: '速い', every: 100, work: 400000, time: 80, unlikely: 0.001, sound: { slide: false, from: 64 } },
-  { name: '最速', every: 0, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 } },
+  { name: 'ゆっくり', every: 500, work: 1000000, time: 300, unlikely: 0.0005, table: { work: 100000, unlikely: 0.002 } },
+  { name: 'ふつう', every: 220, work: 1000000, time: 150, unlikely: 0.0005, table: { work: 50000, unlikely: 0.002 } },
+  { name: '速い', every: 100, work: 400000, time: 80, unlikely: 0.001, sound: { slide: false, from: 64 }, table: { work: 20000, unlikely: 0.002 } },
+  { name: '最速', every: 0, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 }, table: { work: 5000, unlikely: 0.002 } },
 ];
 const SLIDE = 100; // ミリ秒。style.cssの.tileと合わせる
 const BUSY = SLIDE * 2.5; // 滑りと合体の動きが終わるまで
@@ -956,6 +1031,22 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sav
 
 // ---- おすすめの手 ----
 const think = thinker();
+// 学んだ表は大きいので、ボタンを押したときに一度だけ取り込み、端末に残す。それまでは手で決めた式で考える
+const TABLE = './table-5a68488026.bin', TABLE_MB = +'35.1', STORE = 'baibai-table-';
+const tableUrl = TABLE && 'caches' in window && 'DecompressionStream' in window ? new URL(TABLE, location.href).href : '';
+let kept = false, learning = false;
+function offer(show) { $('get').hidden = !show; $('get').textContent = `ヒントと自動を強くする（約${Math.round(TABLE_MB)}MBを1回だけ取り込む）`; }
+if (tableUrl) caches.has(STORE + tableUrl).then((has) => { kept = has; offer(!has); }, () => {});
+function learn() {
+  if (!kept || learning) return;
+  learning = true; const note = $('note');
+  think.learn({ url: tableUrl, size: TABLE_MB * 1e6, store: STORE }, (t) => {
+    if (t.progress) { note.hidden = false; note.textContent = `取り込んでいます ${Math.round(t.progress * 100)}%`; return; }
+    if (t.learned) { if (!note.hidden) { note.textContent = '強い読みになりました。次からは電波なしでも使えます'; setTimeout(() => { note.hidden = true; }, 6000); } return; }
+    kept = learning = false; offer(true); note.hidden = false; note.textContent = '取り込めませんでした。電波のある所で、もう一度押してください';
+  });
+}
+$('get').onclick = () => { kept = true; offer(false); $('note').hidden = false; $('note').textContent = '取り込んでいます 0%'; learn(); };
 const NAMES = { left: '左', right: '右', up: '上', down: '下' }, TURN = { right: 0, down: 90, left: 180, up: 270 };
 const cells = () => { const c = Array(SIZE * SIZE).fill(0); for (const t of game.tiles) c[t.r * SIZE + t.c] = t.value; return c; };
 let tipFor = null;
@@ -965,6 +1056,7 @@ function clearTip() {
 }
 $('hint').onclick = async () => {
   if (game.over || !started || tipFor === game) return;
+  learn();
   const asked = tipFor = game;
   $('hint').setAttribute('aria-busy', 'true'); $('hint').textContent = '考えています';
   const { dir } = await think(cells(), HINT);
@@ -1004,7 +1096,7 @@ async function step() {
   step();
 }
 function drive() {
-  driving = true; stepping = 0; clearTip(); panels(); say('自動で遊んでいます。画面に触れると止まります'); lock(); step();
+  learn(); driving = true; stepping = 0; clearTip(); panels(); say('自動で遊んでいます。画面に触れると止まります'); lock(); step();
 }
 function halt(text) {
   if (!driving) return;

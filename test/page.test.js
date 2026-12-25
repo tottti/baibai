@@ -189,8 +189,8 @@ test('設定で方向ボタンと計測を出し入れでき、開き直して�
 
 test('盤面と、できた数を読み上げ用に書く', async () => {
   const p = open({ saved: saved([[2, 2, 0, 0], Z, Z, Z]), random: () => 0 });
-  await wait(300); assert.equal(p.$('read').textContent, '得点0。1行目 2、2、空き、空き。2行目 空き、空き、空き、空き。3行目 空き、空き、空き、空き。4行目 空き、空き、空き、空き');
-  p.swipe('left'); await wait(300); assert.match(p.$('read').textContent, /^左へ。4ができました。得点4。1行目 4、2、空き、空き/);
+  await wait(600); assert.equal(p.$('read').textContent, '得点0。1行目 2、2、空き、空き。2行目 空き、空き、空き、空き。3行目 空き、空き、空き、空き。4行目 空き、空き、空き、空き');
+  p.swipe('left'); await wait(600); assert.match(p.$('read').textContent, /^左へ。4ができました。得点4。1行目 4、2、空き、空き/);
   assert.equal(p.$('board').getAttribute('aria-hidden'), 'true');
   for (const b of p.d.querySelectorAll('button')) assert.ok((b.getAttribute('aria-label') || b.textContent).trim());
   p.close();

@@ -1,6 +1,8 @@
-// おすすめの手だけで最後まで遊ばせて、強さを測る。 例: node strength.mjs 100 300000
+// おすすめの手だけで最後まで遊ばせて、強さを測る。 例: node strength.mjs 100 5000 600 （局数、1手の考える量、秒数）。学んだ表 table.gz を使う
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { solver } from './src/solver.js';
 import { newGame, move } from './src/game.js';
 
@@ -8,7 +10,8 @@ function random(seed) { return () => { seed = (seed + 0x6d2b79f5) | 0; let t = M
 export const cellsOf = (s) => { const c = Array(16).fill(0); for (const t of s.tiles) c[t.r * 4 + t.c] = t.value; return c; };
 
 if (isMainThread) {
-  const [games = 40, work = 300000, seconds = 55, weights = '{}', first = 1] = process.argv.slice(2);
+  const table = gunzipSync(readFileSync(new URL('table.gz', import.meta.url))), all = new Uint8Array(new SharedArrayBuffer(table.length)); all.set(table);
+  const [games = 40, work = 300000, seconds = 55, first = 1] = process.argv.slice(2);
   const threads = Math.min(availableParallelism(), +games), done = [], started = Date.now(); let next = +first, open = 0, slow = [];
   const end = () => {
     const n = done.length, tops = done.map((d) => d.top), moves = done.reduce((a, d) => a + d.moves, 0), ms = done.reduce((a, d) => a + d.ms, 0);
@@ -18,13 +21,13 @@ if (isMainThread) {
     process.exit(0);
   };
   for (let i = 0; i < threads; i++) {
-    const w = new Worker(new URL(import.meta.url), { workerData: { work: +work, weights: JSON.parse(weights) } });
+    const w = new Worker(new URL(import.meta.url), { workerData: { work: +work, all } });
     const go = () => { if (next < +first + +games && (Date.now() - started) / 1000 < +seconds) { open++; w.postMessage(next++); } else if (!open) end(); };
     w.on('message', (d) => { open--; done.push(d); go(); }); go();
   }
   setTimeout(() => done.length && end(), +seconds * 1000);
 } else {
-  const best = solver(workerData.weights);
+  const { all } = workerData, BOOK = 131072, best = solver({ book: new Float32Array(all.slice(0, BOOK).buffer), codes: all.subarray(BOOK) });
   parentPort.on('message', (seed) => {
     const rng = random(seed * 7919); let s = newGame({ rng }), ms = 0, depth = 0; const times = [];
     while (!s.over) { const t = performance.now(), r = best(cellsOf(s), { work: workerData.work, time: 1e9 }); const d = performance.now() - t; ms += d; times.push(d); depth += r.depth;

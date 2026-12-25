@@ -39,6 +39,7 @@ test('必要なファイルがそろい、外への通信がなく、場所が�
   for (const f of text('sw.js').match(/'\.\/[^']+'/g).map((s) => s.slice(3, -1))) assert.ok(files.includes(f), f);
   assert.equal(m.display, 'standalone'); assert.equal(m.start_url, './'); assert.equal(m.icons.length, 2);
   assert.match(html, /viewport-fit=cover/); assert.match(html, /safe-area-inset-top/); assert.match(html, /apple-touch-icon/);
-  assert.deepEqual(html.match(/(?:src|href)="(?!\.\/)[^"]*"/g), null); assert.doesNotMatch(html, /\{\{/); assert.doesNotMatch(html, /fetch\(|XMLHttp|sendBeacon/);
+  assert.deepEqual(html.match(/(?:src|href)="(?!\.\/)[^"]*"/g), null); assert.doesNotMatch(html, /\{\{/); assert.equal(html.match(/fetch\(/g).length, 1, '取りに行くのは、同じ場所に置いた学んだ表だけ'); assert.doesNotMatch(html, /XMLHttp|sendBeacon/);
+  assert.ok(files.includes(html.match(/TABLE = '\.\/([\w-]+\.bin)'/)[1])); assert.equal(files.filter((f) => f.endsWith('.bin')).length, 1); assert.doesNotMatch(text('sw.js'), /\.bin/);
   assert.equal(readFileSync(new URL('icon-180.png', dir)).readUInt32BE(16), 180);
 });

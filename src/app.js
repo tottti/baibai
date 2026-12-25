@@ -4,13 +4,13 @@ import { sound } from './sound.js';
 import { thinker } from './thinker.js';
 import { meter, restoreMeter, addGap, addIdle, addReaction, tapped, summary, TARGET } from './meter.js';
 
-// 考える量(work)と時間の上限(time)。everyは自動で遊ぶときの1手の間隔(ミリ秒)
-const HINT = { work: 3000000, time: 500, unlikely: 0.0003 };
+// 考える量(work)と時間の上限(time、ミリ秒)。tableは学んだ表を取り込んだあとの量。everyは自動で遊ぶときの1手の間隔
+const HINT = { work: 3000000, time: 500, unlikely: 0.0003, table: { work: 500000, unlikely: 0.001 } };
 const PACES = [
-  { name: 'ゆっくり', every: 500, work: 1000000, time: 300, unlikely: 0.0005 },
-  { name: 'ふつう', every: 220, work: 1000000, time: 150, unlikely: 0.0005 },
-  { name: '速い', every: 100, work: 400000, time: 80, unlikely: 0.001, sound: { slide: false, from: 64 } },
-  { name: '最速', every: 0, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 } },
+  { name: 'ゆっくり', every: 500, work: 1000000, time: 300, unlikely: 0.0005, table: { work: 100000, unlikely: 0.002 } },
+  { name: 'ふつう', every: 220, work: 1000000, time: 150, unlikely: 0.0005, table: { work: 50000, unlikely: 0.002 } },
+  { name: '速い', every: 100, work: 400000, time: 80, unlikely: 0.001, sound: { slide: false, from: 64 }, table: { work: 20000, unlikely: 0.002 } },
+  { name: '最速', every: 0, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 }, table: { work: 5000, unlikely: 0.002 } },
 ];
 const SLIDE = 100; // ミリ秒。style.cssの.tileと合わせる
 const BUSY = SLIDE * 2.5; // 滑りと合体の動きが終わるまで
@@ -298,6 +298,22 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sav
 
 // ---- おすすめの手 ----
 const think = thinker();
+// 学んだ表は大きいので、ボタンを押したときに一度だけ取り込み、端末に残す。それまでは手で決めた式で考える
+const TABLE = '{{table}}', TABLE_MB = +'{{tableMB}}', STORE = 'baibai-table-';
+const tableUrl = TABLE && 'caches' in window && 'DecompressionStream' in window ? new URL(TABLE, location.href).href : '';
+let kept = false, learning = false;
+function offer(show) { $('get').hidden = !show; $('get').textContent = `ヒントと自動を強くする（約${Math.round(TABLE_MB)}MBを1回だけ取り込む）`; }
+if (tableUrl) caches.has(STORE + tableUrl).then((has) => { kept = has; offer(!has); }, () => {});
+function learn() {
+  if (!kept || learning) return;
+  learning = true; const note = $('note');
+  think.learn({ url: tableUrl, size: TABLE_MB * 1e6, store: STORE }, (t) => {
+    if (t.progress) { note.hidden = false; note.textContent = `取り込んでいます ${Math.round(t.progress * 100)}%`; return; }
+    if (t.learned) { if (!note.hidden) { note.textContent = '強い読みになりました。次からは電波なしでも使えます'; setTimeout(() => { note.hidden = true; }, 6000); } return; }
+    kept = learning = false; offer(true); note.hidden = false; note.textContent = '取り込めませんでした。電波のある所で、もう一度押してください';
+  });
+}
+$('get').onclick = () => { kept = true; offer(false); $('note').hidden = false; $('note').textContent = '取り込んでいます 0%'; learn(); };
 const NAMES = { left: '左', right: '右', up: '上', down: '下' }, TURN = { right: 0, down: 90, left: 180, up: 270 };
 const cells = () => { const c = Array(SIZE * SIZE).fill(0); for (const t of game.tiles) c[t.r * SIZE + t.c] = t.value; return c; };
 let tipFor = null;
@@ -307,6 +323,7 @@ function clearTip() {
 }
 $('hint').onclick = async () => {
   if (game.over || !started || tipFor === game) return;
+  learn();
   const asked = tipFor = game;
   $('hint').setAttribute('aria-busy', 'true'); $('hint').textContent = '考えています';
   const { dir } = await think(cells(), HINT);
@@ -346,7 +363,7 @@ async function step() {
   step();
 }
 function drive() {
-  driving = true; stepping = 0; clearTip(); panels(); say('自動で遊んでいます。画面に触れると止まります'); lock(); step();
+  learn(); driving = true; stepping = 0; clearTip(); panels(); say('自動で遊んでいます。画面に触れると止まります'); lock(); step();
 }
 function halt(text) {
   if (!driving) return;
