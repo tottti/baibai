@@ -40,6 +40,11 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 #panel label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
 #panel input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--board)}
 #home{grid-column:1/-1;margin:0;font-size:13px;color:var(--soft)}
+/* おすすめの向き。盤の上に重ねるだけで、指は受けない */
+#tip{z-index:2;width:44cqmin;height:44cqmin;pointer-events:none;opacity:.92}
+#tip svg{display:block;width:100%;height:100%;filter:drop-shadow(0 1px 5px #000a)}
+#tip path{fill:#fff;stroke:#10202f;stroke-width:2.5;stroke-linejoin:round}
+.under button{min-height:46px}#run{flex:0 0 76px}
 #pad{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 #pad button{min-height:52px;font-size:22px}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -49,7 +54,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 #gauge b{font-size:19px;line-height:1.2}
 #gauge i.ok{color:var(--good);font-weight:700}#gauge i.ng{color:var(--bad);font-weight:700}
 #m-note{margin:0;white-space:pre-line;-webkit-user-select:text;user-select:text}
-@media (max-width:350px){.tools{gap:6px}.tools button{padding:0 4px;font-size:14px}}
+@media (max-width:350px){.tools{gap:6px}.tools button{padding:0 4px;font-size:14px}dd{font-size:17px}h1{font-size:24px}dl{gap:12px}}
 @media (max-height:600px){h1{font-size:26px}main{gap:5px}#panel,#gauge{gap:5px;padding-top:5px}}
 @media (orientation:landscape) and (max-height:480px){
   main{max-width:900px;display:grid;grid-template:auto auto auto auto auto 1fr/1fr 1fr;column-gap:20px}

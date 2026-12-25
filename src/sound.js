@@ -111,11 +111,12 @@ export function sound({ AudioContext: Ctx = globalThis.AudioContext, session = g
     },
     rest() { if (ctx) ctx.suspend?.().catch?.(() => {}); },
     /** 1手分を鳴らす。joinsはできた数の一覧、meetは滑り終わるまでの秒数。 */
-    play(joins, { reached = false, meet = 0.1 } = {}) {
+    play(joins, { reached = false, meet = 0.1, slide = true, from = 0 } = {}) {
       if (!on || !ctx || ctx.state !== 'running') return;
+      if (from) joins = joins.filter((v) => v >= from); // 速い自動のときは、大きな数だけ
       const now = ctx.currentTime;
-      hush(lastSlip);
-      lastSlip = start(`s${turn++ % KINDS}`, joins.length ? SLIP_GAIN * 0.7 : SLIP_GAIN, now);
+      hush(lastSlip); lastSlip = null;
+      if (slide) lastSlip = start(`s${turn++ % KINDS}`, joins.length ? SLIP_GAIN * 0.7 : SLIP_GAIN, now);
       if (!joins.length) return;
       const at = now + Math.max(0, meet - (ctx.outputLatency || ctx.baseLatency || 0));
       const list = notes(joins, reached);

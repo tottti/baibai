@@ -1,4 +1,4 @@
-// 配色。使うものはconfig.jsonで選ぶ。tilesは2,4,8…2048とその先の順で、[地の色, 文字の色]。
+// 配色。使うものはconfig.jsonで選ぶ。tilesは2,4,8…131072までの順で（足りない分は最後の色）、[地の色, 文字の色]。
 const D = '#3a1730', W = '#ffffff';
 export const COLORS = {
   sakura: {
@@ -11,7 +11,7 @@ export const COLORS = {
     label: '夜から朝焼け',
     light: { bg: '#f3f7f8', ink: '#132638', soft: '#4d6475', board: '#16212e', cell: '#223142', btn: '#d9e6ea', good: '#0b6b57', bad: '#b3301a' },
     dark: { bg: '#0c131c', ink: '#eaf4f6', soft: '#9db4c2', board: '#182432', cell: '#243446', btn: '#22354a', good: '#7fe0c4', bad: '#ffa28c' },
-    tiles: [['#34557c', W], ['#33698f', W], ['#367a9f', '#ffffff'], ['#5fa3c2', '#0d2030'], ['#85bed1', '#0d2030'], ['#b0d8e0', '#0d2030'], ['#dcedec', '#0d2030'], ['#fdeccd', '#3a1c10'], ['#ffd29a', '#3a1c10'], ['#ffad74', '#3a1c10'], ['#f47a54', '#2d0f06'], ['#ffffff', '#b5321a']],
+    tiles: [['#34557c', W], ['#33698f', W], ['#367a9f', '#ffffff'], ['#5fa3c2', '#0d2030'], ['#85bed1', '#0d2030'], ['#b0d8e0', '#0d2030'], ['#dcedec', '#0d2030'], ['#fdeccd', '#3a1c10'], ['#ffd29a', '#3a1c10'], ['#ffad74', '#3a1c10'], ['#f47a54', '#2d0f06'], ['#ffffff', '#b5321a'], ['#ffe066', '#3a2a05'], ['#8edb8a', '#0d2a12'], ['#1f9e93', '#03201d'], ['#2f62d9', W], ['#a02a86', W]],
   },
   matcha: {
     label: '抹茶と小豆',
@@ -20,12 +20,12 @@ export const COLORS = {
     tiles: [['#f3f6df', '#23301a'], ['#dbe8b2', '#23301a'], ['#bcd684', '#23301a'], ['#97be5b', '#1c2712'], ['#6da043', '#121a0b'], ['#457a38', W], ['#2b6b52', W], ['#d9a08c', '#35131a'], ['#c0675f', '#1d0709'], ['#a93c46', W], ['#8d2467', W], ['#fff8ea', '#6f1c3a']],
   },
 };
-const NAMES = ['2', '4', '8', '16', '32', '64', '128', '256', '512', '1024', '2048', 'max'];
+const NAMES = ['2', '4', '8', '16', '32', '64', '128', '256', '512', '1024', '2048', '4096', '8192', '16384', '32768', '65536', '131072'];
 const vars = (o) => Object.entries(o).map(([k, v]) => `--${k}:${v}`).join(';');
 export function colorCss(id) {
   const c = COLORS[id];
   return `:root{color-scheme:light;${vars(c.light)}}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;${vars(c.dark)}}}
 :root[data-theme=dark]{color-scheme:dark;${vars(c.dark)}}
-${c.tiles.map(([b, i], n) => `.v${NAMES[n]}{background:${b};color:${i}}`).join('\n')}`;
+${NAMES.map((_, n) => c.tiles[Math.min(n, c.tiles.length - 1)]).map(([b, i], n) => `.v${NAMES[n]}{background:${b};color:${i}}`).join('\n')}`;
 }

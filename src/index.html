@@ -13,7 +13,7 @@
     <h1>{{name}}</h1>
     <dl>
       <div><dt>得点</dt><dd id="score">0</dd></div>
-      <div><dt>最高</dt><dd id="best">0</dd></div>
+      <div><dt id="best-of">最高</dt><dd id="best">0</dd></div>
     </dl>
   </header>
   <div class="tools">
@@ -25,8 +25,22 @@
   <p id="msg" role="status"></p>
   <div class="stage">
     <div id="board" aria-hidden="true"><div id="cells"></div><div id="tiles"></div></div>
+    <div id="tip" aria-hidden="true" hidden><svg viewBox="0 0 48 48"><path d="M5 18h20V7l18 17-18 17V30H5z"/></svg></div>
     <button id="start" type="button" hidden>タップして始める</button>
     <button id="again" type="button" hidden>新しいゲームを始める</button>
+  </div>
+  <div id="help" class="tools under">
+    <button id="hint" type="button">ヒント</button>
+    <button id="auto" type="button">自動で遊ぶ</button>
+  </div>
+  <div id="choose" class="tools under" hidden>
+    <button id="resume" type="button">前の自動の続き</button>
+    <button id="copyover" type="button">今の盤面から</button>
+  </div>
+  <div id="ride" class="tools under" role="group" aria-label="自動で遊ぶ" hidden>
+    <button id="run" type="button">止める</button>
+    <button id="pace" type="button">速さ ふつう</button>
+    <button id="mine" type="button">自分の盤面へ</button>
   </div>
   <p id="read" class="sr" aria-live="polite"></p>
   <div id="pad" role="group" aria-label="動かす向き" hidden>

@@ -1,6 +1,6 @@
 // 電波なしで開くための控え。先に控えを返すので、電波が弱くてもすぐ開く。
 // 中身が変わるとVERSIONが変わり、次に開いたときから新しい版になる。
-const VERSION = '7315f0537b8c';
+const VERSION = '7c4284166920';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 const PREFIX = 'sliding-numbers-';
 

@@ -26,7 +26,12 @@
 .v512{background:#ffd29a;color:#3a1c10}
 .v1024{background:#ffad74;color:#3a1c10}
 .v2048{background:#f47a54;color:#2d0f06}
-.vmax{background:#ffffff;color:#b5321a}
+.v4096{background:#ffffff;color:#b5321a}
+.v8192{background:#ffe066;color:#3a2a05}
+.v16384{background:#8edb8a;color:#0d2a12}
+.v32768{background:#1f9e93;color:#03201d}
+.v65536{background:#2f62d9;color:#ffffff}
+.v131072{background:#a02a86;color:#ffffff}
 [hidden]{display:none!important}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;touch-action:none}
@@ -69,6 +74,11 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 #panel label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px}
 #panel input{flex:none;width:24px;height:24px;margin:0;accent-color:var(--board)}
 #home{grid-column:1/-1;margin:0;font-size:13px;color:var(--soft)}
+/* おすすめの向き。盤の上に重ねるだけで、指は受けない */
+#tip{z-index:2;width:44cqmin;height:44cqmin;pointer-events:none;opacity:.92}
+#tip svg{display:block;width:100%;height:100%;filter:drop-shadow(0 1px 5px #000a)}
+#tip path{fill:#fff;stroke:#10202f;stroke-width:2.5;stroke-linejoin:round}
+.under button{min-height:46px}#run{flex:0 0 76px}
 #pad{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 #pad button{min-height:52px;font-size:22px}
 .sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -78,7 +88,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 #gauge b{font-size:19px;line-height:1.2}
 #gauge i.ok{color:var(--good);font-weight:700}#gauge i.ng{color:var(--bad);font-weight:700}
 #m-note{margin:0;white-space:pre-line;-webkit-user-select:text;user-select:text}
-@media (max-width:350px){.tools{gap:6px}.tools button{padding:0 4px;font-size:14px}}
+@media (max-width:350px){.tools{gap:6px}.tools button{padding:0 4px;font-size:14px}dd{font-size:17px}h1{font-size:24px}dl{gap:12px}}
 @media (max-height:600px){h1{font-size:26px}main{gap:5px}#panel,#gauge{gap:5px;padding-top:5px}}
 @media (orientation:landscape) and (max-height:480px){
   main{max-width:900px;display:grid;grid-template:auto auto auto auto auto 1fr/1fr 1fr;column-gap:20px}
@@ -93,7 +103,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
     <h1>ばいばい</h1>
     <dl>
       <div><dt>得点</dt><dd id="score">0</dd></div>
-      <div><dt>最高</dt><dd id="best">0</dd></div>
+      <div><dt id="best-of">最高</dt><dd id="best">0</dd></div>
     </dl>
   </header>
   <div class="tools">
@@ -105,8 +115,22 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
   <p id="msg" role="status"></p>
   <div class="stage">
     <div id="board" aria-hidden="true"><div id="cells"></div><div id="tiles"></div></div>
+    <div id="tip" aria-hidden="true" hidden><svg viewBox="0 0 48 48"><path d="M5 18h20V7l18 17-18 17V30H5z"/></svg></div>
     <button id="start" type="button" hidden>タップして始める</button>
     <button id="again" type="button" hidden>新しいゲームを始める</button>
+  </div>
+  <div id="help" class="tools under">
+    <button id="hint" type="button">ヒント</button>
+    <button id="auto" type="button">自動で遊ぶ</button>
+  </div>
+  <div id="choose" class="tools under" hidden>
+    <button id="resume" type="button">前の自動の続き</button>
+    <button id="copyover" type="button">今の盤面から</button>
+  </div>
+  <div id="ride" class="tools under" role="group" aria-label="自動で遊ぶ" hidden>
+    <button id="run" type="button">止める</button>
+    <button id="pace" type="button">速さ ふつう</button>
+    <button id="mine" type="button">自分の盤面へ</button>
   </div>
   <p id="read" class="sr" aria-live="polite"></p>
   <div id="pad" role="group" aria-label="動かす向き" hidden>
@@ -479,11 +503,12 @@ function sound({ AudioContext: Ctx = globalThis.AudioContext, session = globalTh
     },
     rest() { if (ctx) ctx.suspend?.().catch?.(() => {}); },
     /** 1手分を鳴らす。joinsはできた数の一覧、meetは滑り終わるまでの秒数。 */
-    play(joins, { reached = false, meet = 0.1 } = {}) {
+    play(joins, { reached = false, meet = 0.1, slide = true, from = 0 } = {}) {
       if (!on || !ctx || ctx.state !== 'running') return;
+      if (from) joins = joins.filter((v) => v >= from); // 速い自動のときは、大きな数だけ
       const now = ctx.currentTime;
-      hush(lastSlip);
-      lastSlip = start(`s${turn++ % KINDS}`, joins.length ? SLIP_GAIN * 0.7 : SLIP_GAIN, now);
+      hush(lastSlip); lastSlip = null;
+      if (slide) lastSlip = start(`s${turn++ % KINDS}`, joins.length ? SLIP_GAIN * 0.7 : SLIP_GAIN, now);
       if (!joins.length) return;
       const at = now + Math.max(0, meet - (ctx.outputLatency || ctx.baseLatency || 0));
       const list = notes(joins, reached);
@@ -493,11 +518,161 @@ function sound({ AudioContext: Ctx = globalThis.AudioContext, session = globalTh
   };
 }
 
+// ===== solver.js =====
+// おすすめの手を探す部分。新しいタイルの出方をすべて（2が90%、4が10%で）見込み、平均していちばん良くなる向きを選ぶ。
+// 新しいタイルは運なので「必ず正解」ではない。画面の動きを止めないよう、別の作業場（Worker）に丸ごと渡せる1つの関数にしている。
+
+function solver(weights) {
+  // 盤面は1行を16ビット（1マス4ビット、2の何乗か）にして4行で持つ。1行ごとの答えは先に全部計算しておく。
+  const W = { empty: 270, merge: 700, order: 47, orderPow: 4, load: 11, loadPow: 3.5, alive: 200000, ...weights };
+  const left = new Uint16Array(65536), right = new Uint16Array(65536), worth = new Float64Array(65536);
+  const flip = (r) => ((r & 15) << 12) | ((r & 240) << 4) | ((r >> 4) & 240) | (r >> 12);
+  const orderPow = Array.from({ length: 16 }, (_, n) => n ** W.orderPow), loadPow = Array.from({ length: 16 }, (_, n) => n ** W.loadPow);
+  for (let row = 0; row < 65536; row++) {
+    const c = [row >> 12, (row >> 8) & 15, (row >> 4) & 15, row & 15];
+    // 左へ寄せる
+    const out = []; let last = 0;
+    for (const n of c) {
+      if (!n) continue;
+      if (last === n && n < 15) { out[out.length - 1] = n + 1; last = 0; } else { out.push(n); last = n; }
+    }
+    const to = ((out[0] ?? 0) << 12) | ((out[1] ?? 0) << 8) | ((out[2] ?? 0) << 4) | (out[3] ?? 0);
+    left[row] = to; right[flip(row)] = flip(to);
+    // 良さ：空きと合体できる組が多く、大きさの順に並び、小さな札が散らばっていないほど高い
+    let empty = 0, merge = 0, load = 0, down = 0, up = 0;
+    for (let i = 0; i < 4; i++) {
+      if (!c[i]) empty++; else load += loadPow[c[i]];
+      if (!i) continue;
+      if (c[i] && c[i] === c[i - 1]) merge++;
+      if (c[i - 1] > c[i]) down += orderPow[c[i - 1]] - orderPow[c[i]]; else up += orderPow[c[i]] - orderPow[c[i - 1]];
+    }
+    worth[row] = W.alive + W.empty * empty + W.merge * merge - W.order * Math.min(down, up) - W.load * load;
+  }
+
+  // 同じ盤面を二度調べないための控え
+  let rare = 0.002; // これより起きにくい先は読まない。4が出る場合は、もう少し早く省く
+  const SLOTS = 1 << 17, keyA = new Int32Array(SLOTS), keyB = new Int32Array(SLOTS), keyD = new Int32Array(SLOTS), kept = new Float64Array(SLOTS);
+  let round = 0, nodes = 0, limit = 0, stopAt = 0, stopped = false;
+  const turnA = (a, b) => { // 縦横を入れ替えた盤の上2行
+    const p = a >>> 16, q = a & 65535, r = b >>> 16, s = b & 65535;
+    return ((p & 0xf000) | ((q >> 4) & 0xf00) | ((r >> 8) & 0xf0) | (s >> 12)) << 16 | ((p << 4) & 0xf000) | (q & 0xf00) | ((r >> 4) & 0xf0) | ((s >> 8) & 15);
+  };
+  const turnB = (a, b) => { // 下2行
+    const p = a >>> 16, q = a & 65535, r = b >>> 16, s = b & 65535;
+    return (((p << 8) & 0xf000) | ((q << 4) & 0xf00) | (r & 0xf0) | ((s >> 4) & 15)) << 16 | ((p << 12) & 0xf000) | ((q << 8) & 0xf00) | ((r << 4) & 0xf0) | (s & 15);
+  };
+  const by = (table, x) => (table[x >>> 16] << 16) | table[x & 65535];
+  const rows = (a, b) => worth[a >>> 16] + worth[a & 65535] + worth[b >>> 16] + worth[b & 65535];
+
+  /** 自分の番：いちばん良い向きの値。動けなければ0 */
+  function mine(a, b, depth, chance) {
+    let top = 0;
+    let x = by(left, a), y = by(left, b);
+    if (x !== a || y !== b) top = Math.max(top, luck(x, y, depth, chance));
+    x = by(right, a); y = by(right, b);
+    if (x !== a || y !== b) top = Math.max(top, luck(x, y, depth, chance));
+    const p = turnA(a, b), q = turnB(a, b);
+    x = by(left, p); y = by(left, q);
+    if (x !== p || y !== q) top = Math.max(top, luck(x, y, depth, chance)); // 良さは縦横を入れ替えても同じ
+    x = by(right, p); y = by(right, q);
+    if (x !== p || y !== q) top = Math.max(top, luck(x, y, depth, chance));
+    return top;
+  }
+  /** 新しいタイルの番：出方ごとの平均 */
+  function luck(a, b, depth, chance) {
+    if (depth <= 0 || chance < rare) { nodes++; return rows(a, b) + rows(turnA(a, b), turnB(a, b)); }
+    if (stopped) return 0;
+    if (nodes > limit || ((nodes & 1023) < 8 && Date.now() > stopAt)) { stopped = true; return 0; }
+    const slot = (Math.imul(a, 0x9e3779b1) ^ Math.imul(b ^ (b >>> 15), 0x85ebca6b)) >>> 15, tag = round * 64 + depth;
+    if (keyA[slot] === a && keyB[slot] === b && keyD[slot] === tag) return kept[slot];
+    let empty = 0;
+    for (let s = 0; s < 32; s += 4) { if (!((a >>> s) & 15)) empty++; if (!((b >>> s) & 15)) empty++; }
+    const two = chance * 0.9 / empty, four = chance * 0.1 / empty;
+    let sum = 0;
+    for (let s = 0; s < 32; s += 4) {
+      if (!((a >>> s) & 15)) { const v = mine(a | (1 << s), b, depth - 1, two); sum += four < rare * 5 ? v : 0.9 * v + 0.1 * mine(a | (2 << s), b, depth - 1, four); }
+      if (!((b >>> s) & 15)) { const v = mine(a, b | (1 << s), depth - 1, two); sum += four < rare * 5 ? v : 0.9 * v + 0.1 * mine(a, b | (2 << s), depth - 1, four); }
+    }
+    if (stopped) return 0;
+    keyA[slot] = a; keyB[slot] = b; keyD[slot] = tag;
+    return (kept[slot] = sum / empty);
+  }
+
+  /** cells = 左上から右へ16マスの値（空きは0）。動かせる向きがなければdirはnull */
+  return function best(cells, { work = 300000, time = 400, unlikely = 0.002 } = {}) {
+    let n = cells.map((v) => (v ? Math.round(Math.log2(v)) : 0));
+    // 1マスに入るのは32768まで。65536以上があるときや、32768が2枚できて次へ進むときは、使っていない数を詰めて順番だけを保つ
+    if (Math.max(...n) > 15 || n.filter((x) => x === 15).length > 1) {
+      while (Math.max(...n) > 14) { let gap = 1; while (n.includes(gap)) gap++; if (gap >= Math.max(...n)) break; n = n.map((x) => (x > gap ? x - 1 : x)); }
+    }
+    const pack = (i) => (n[i] << 12) | (n[i + 1] << 8) | (n[i + 2] << 4) | n[i + 3];
+    const a = (pack(0) << 16) | pack(4), b = (pack(8) << 16) | pack(12), p = turnA(a, b), q = turnB(a, b);
+    const ways = [['left', a, b, left], ['right', a, b, right], ['up', p, q, left], ['down', p, q, right]]
+      .map(([dir, x, y, t]) => ({ dir, moved: by(t, x) !== x || by(t, y) !== y, a: by(t, x), b: by(t, y), value: 0 })).filter((w) => w.moved);
+    if (!ways.length) return { dir: null, depth: 0, nodes: 0 };
+    nodes = 0; rare = unlikely; limit = work; stopAt = Date.now() + time; stopped = false;
+    let depth = 0, pick = ways[0];
+    // 浅い読みから1手ずつ深くし、時間か量の上限に来たらそこで止める
+    while (depth < 14 && (ways.length > 1 || !depth)) {
+      round = (round + 1) & 0xffffff;
+      const values = [];
+      for (const w of ways) { const v = luck(w.a, w.b, depth, 1); if (stopped) break; values.push(v); }
+      // 途中までしか読めなくても、2つ以上比べられたなら、その中のいちばん良い向きにする
+      if (stopped) { if (values.length > 1) pick = ways[values.indexOf(Math.max(...values))]; break; }
+      ways.forEach((w, i) => { w.value = values[i]; });
+      ways.sort((x, y) => y.value - x.value); pick = ways[0]; depth++;
+    }
+    return { dir: pick.dir, depth, nodes };
+  };
+}
+
+// ===== thinker.js =====
+// 考える作業を、画面とは別の作業場（Worker）で動かす。作業場が使えないときだけ、少ない量で画面の側で考える。
+
+const ROOM = `const best=(${solver})();onmessage=(e)=>{const{id,cells,options}=e.data;postMessage({id,...best(cells,options)})};`;
+
+function thinker({ Room = globalThis.Worker, patience = 4000 } = {}) {
+  let room = null, broken = !Room, here = null, last = 0, fails = 0;
+  const waiting = new Map();
+  const alone = (cells) => (here ??= solver())(cells, { work: 20000, time: 30 });
+  const send = (id, w) => { w.timer = setTimeout(trouble, patience); room.postMessage({ id, cells: w.cells, options: w.options }); };
+  /** 返事が来ない。画面を離れている間に止められることもあるので、一度は作り直して聞き直す */
+  function trouble() {
+    try { room?.terminate(); } catch { /* もう止まっている */ }
+    room = null; if (++fails > 1) broken = true;
+    for (const w of waiting.values()) clearTimeout(w.timer);
+    open();
+    for (const [id, w] of [...waiting]) if (room) send(id, w); else { waiting.delete(id); w.done(alone(w.cells)); }
+  }
+  function open() {
+    if (room || broken) return;
+    try {
+      const mine = room = new Room(URL.createObjectURL(new Blob([ROOM], { type: 'text/javascript' })));
+      room.onerror = () => { if (room === mine) trouble(); };
+      room.onmessage = (e) => { const w = waiting.get(e.data.id); if (!w || room !== mine) return; fails = 0; waiting.delete(e.data.id); clearTimeout(w.timer); w.done(e.data); };
+    } catch { room = null; broken = true; }
+  }
+  /** cells = 16マスの値。答えは { dir }。動かせなければdirはnull */
+  return function think(cells, options) {
+    open();
+    if (broken) return Promise.resolve(alone(cells));
+    return new Promise((done) => { const id = ++last, w = { cells, options: { ...options, sound: undefined }, done }; waiting.set(id, w); send(id, w); });
+  };
+}
+
 // ===== app.js =====
 
+// 考える量(work)と時間の上限(time)。everyは自動で遊ぶときの1手の間隔(ミリ秒)
+const HINT = { work: 3000000, time: 500, unlikely: 0.0003 };
+const PACES = [
+  { name: 'ゆっくり', every: 500, work: 1000000, time: 300, unlikely: 0.0005 },
+  { name: 'ふつう', every: 220, work: 1000000, time: 150, unlikely: 0.0005 },
+  { name: '速い', every: 100, work: 400000, time: 80, unlikely: 0.001, sound: { slide: false, from: 64 } },
+  { name: '最速', every: 0, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 } },
+];
 const SLIDE = 100; // ミリ秒。style.cssの.tileと合わせる
 const BUSY = SLIDE * 2.5; // 滑りと合体の動きが終わるまで
-const KEY = 'app2048.v1', METER = 'app2048.meter.v2', PREFS = 'app2048.prefs.v1';
+const KEY = 'app2048.v1', METER = 'app2048.meter.v2', PREFS = 'app2048.prefs.v1', AUTO = 'app2048.auto.v1';
 const $ = (id) => document.getElementById(id);
 const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matches: false };
 // 別サイトの枠の中では、タップされるまでSafariが毎秒30コマに抑える。スワイプでは解けない。
@@ -508,6 +683,7 @@ const tilesBox = $('tiles');
 const audio = sound({ AudioContext: window.AudioContext });
 
 let game, previous = null;   // previous = 1手戻すための盤面
+let mine = null;             // 自動の盤面を出している間、自分の{ game, previous }をここに預かる
 let m = meter();
 const els = new Map();       // タイルid → { el, face, value }
 let pending = null, timer = 0;
@@ -519,7 +695,8 @@ $('cells').innerHTML = '<i></i>'.repeat(SIZE * SIZE);
 function save() {
   if (!game) return;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ game, previous }));
+    localStorage.setItem(KEY, JSON.stringify(mine ?? { game, previous }));
+    if (mine) localStorage.setItem(AUTO, JSON.stringify({ game, previous, open: true }));
     localStorage.setItem(METER, JSON.stringify(m));
     stored = true; savedAt = performance.now();
   } catch { stored = false; /* 保存できない場所でも遊べる */ }
@@ -540,7 +717,7 @@ function paint(t, value) {
   t.value = value;
   const digits = String(value).length;
   t.face.textContent = value;
-  t.face.className = `face v${value > 2048 ? 'max' : value}${digits > 2 ? ` d${Math.min(digits, 6)}` : ''}`;
+  t.face.className = `face v${Math.min(value, 131072)}${digits > 2 ? ` d${Math.min(digits, 6)}` : ''}`;
 }
 function addTile({ id, value, r, c }) {
   const el = document.createElement('div'), face = document.createElement('div');
@@ -556,7 +733,7 @@ function grow(face, frames, options) {
   if (!calm.matches && face.animate) face.animate(frames, options);
 }
 function redraw() {            // 動きなしで盤面をそのまま描く
-  clearTimeout(timer); pending = null;
+  clearTimeout(timer); pending = null; clearTip();
   els.clear(); tilesBox.textContent = '';
   game.tiles.forEach(addTile);
   labels(); tell('');
@@ -564,7 +741,9 @@ function redraw() {            // 動きなしで盤面をそのまま描く
 function labels() {
   $('score').textContent = game.score;
   $('best').textContent = game.best;
+  $('best-of').textContent = mine ? '自動の最高' : '最高';
   $('undo').disabled = !previous;
+  $('hint').disabled = $('auto').disabled = game.over || !started;
   $('board').classList.toggle('over', game.over);
   $('again').hidden = !game.over || !started;
   $('start').hidden = started;
@@ -609,10 +788,10 @@ function tell(text) {
   telling = setTimeout(() => { $('read').textContent = `${text}得点${game.score}。${boardText()}`; }, SLIDE * 2.5);
 }
 
-function play(dir, stamp) {
+function play(dir, stamp, byAuto = false) {
   if (!game) return;
   if (!started) { say('先に「タップして始める」を押してください'); return; }
-  settle();
+  settle(); clearTip();
   const before = game, r = move(game, dir);
   if (!r.moved) {
     if (game.over) m.afterOver++; else m.blocked++;
@@ -620,8 +799,8 @@ function play(dir, stamp) {
     return;
   }
   previous = before; game = r.state;
-  audio.play(r.merges.map((g) => g.value), { reached: r.justReached, meet: calm.matches ? 0 : SLIDE / 1000 });
-  watchFrames(stamp);
+  audio.play(r.merges.map((g) => g.value), { ...(byAuto && PACES[prefs.pace].sound), reached: r.justReached, meet: calm.matches ? 0 : SLIDE / 1000 });
+  if (!byAuto) watchFrames(stamp); // 軽さの計測は、指で遊んだ分だけ
   for (const t of game.tiles) {
     if (t === r.spawned) continue;
     els.get(t.id).el.style.transform = at(t.r, t.c);
@@ -636,6 +815,7 @@ function play(dir, stamp) {
   pending = r.merges;
   timer = setTimeout(settle, calm.matches ? 0 : SLIDE);
   labels();
+  if (byAuto) { if (r.state.over) say(''); saveSoon(); return; }
   tell(`${WAYS[dir]}。${r.merges.map((g) => `${g.value}ができました。`).join('')}`);
   say(game.over ? OVER : r.justReached ? '2048ができました。このまま続けられます' : '');
   saveSoon();
@@ -696,11 +876,17 @@ function report() {
 
 // ---- 操作 ----
 const tracker = swipeTracker({
-  onSwipe: (dir, e) => { m.fired++; play(dir, e.timeStamp); },
+  onSwipe: (dir, e) => { if (e.pointerId === under) swiped = performance.now(); m.fired++; play(dir, e.timeStamp); },
   onEnd: (how) => { if (how === 'missed') m.missed++; if (how === 'cancelled') m.cancelled++; if (how !== 'fired') { show(); saveSoon(); } },
 });
-const onButton = (e) => e.target.closest?.('button,label,#m-note');
-addEventListener('pointerdown', (e) => { if (!onButton(e) && (e.pointerType !== 'mouse' || e.button === 0)) tracker.down(e); });
+const onButton = (e) => e.target.closest?.('.under') ? false : e.target.closest?.('button,label,#m-note');
+let swiped = -1e9, under = null; // 盤の下のボタンの上から始めたスワイプも受け取り、そのときは押したことにしない
+addEventListener('click', (e) => { if (e.target.closest?.('.under') && performance.now() - swiped < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
+addEventListener('pointerdown', (e) => {
+  under = e.target.closest?.('.under') ? e.pointerId : null;
+  if (driving) { if (!e.target.closest?.('button')) halt('触れたので止めました'); return; }
+  if (!onButton(e) && (e.pointerType !== 'mouse' || e.button === 0)) tracker.down(e);
+});
 addEventListener('pointermove', (e) => tracker.move(e));
 addEventListener('pointerup', (e) => tracker.up(e));
 addEventListener('pointercancel', (e) => tracker.cancel(e));
@@ -710,15 +896,17 @@ for (const type of ['touchmove', 'gesturestart']) document.addEventListener(type
 const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 addEventListener('keydown', (e) => {
   if (!ARROWS[e.key] || e.metaKey || e.ctrlKey || e.altKey) return;
-  e.preventDefault(); play(ARROWS[e.key], e.timeStamp);
+  e.preventDefault(); if (driving) halt('止めました'); else play(ARROWS[e.key], e.timeStamp);
 });
 
 $('undo').onclick = () => {
+  halt();
   if (!previous) return;
   game = { ...previous, best: Math.max(previous.best, game.best) }; previous = null;
   redraw(); say(''); save();
 };
 $('new').onclick = $('again').onclick = () => {
+  halt();
   previous = game; game = newGame({ best: game.best });
   redraw(); say('新しいゲーム。「1手戻す」で前の盤面へ'); save();
 };
@@ -726,12 +914,14 @@ $('pad').onclick = (e) => {
   const dir = e.target.closest('button')?.dataset.dir;
   if (dir) play(dir, e.timeStamp);
 };
-const prefs = { pad: false, gauge: false, sound: true, ...load(PREFS) };
+const prefs = { pad: false, gauge: false, sound: true, pace: 1, ...load(PREFS) };
 function applyPrefs() {
   $('pad').hidden = !($('use-pad').checked = prefs.pad === true);
   $('gauge').hidden = !($('use-gauge').checked = prefs.gauge === true);
   $('sound').setAttribute('aria-pressed', String(prefs.sound !== false));
   audio.set(prefs.sound !== false);
+  if (!PACES[prefs.pace]) prefs.pace = 1;
+  $('pace').textContent = `速さ ${PACES[prefs.pace].name}`;
 }
 for (const k of ['pad', 'gauge']) $(`use-${k}`).onchange = (e) => {
   prefs[k] = e.target.checked; applyPrefs(); keepPrefs();
@@ -762,7 +952,86 @@ addEventListener('pagehide', save);
 // 指が触れたことを別の経路でも数え、スワイプの数と見比べられるようにする
 addEventListener('touchstart', (e) => { if (!onButton(e)) m.touches += e.changedTouches?.length ?? 1; }, { passive: true });
 addEventListener('error', (e) => { trouble = String(e.message).slice(0, 80); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); audio.rest(); } else audio.wake(); last = 0; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); audio.rest(); } else { audio.wake(); step(); } last = 0; });
+
+// ---- おすすめの手 ----
+const think = thinker();
+const NAMES = { left: '左', right: '右', up: '上', down: '下' }, TURN = { right: 0, down: 90, left: 180, up: 270 };
+const cells = () => { const c = Array(SIZE * SIZE).fill(0); for (const t of game.tiles) c[t.r * SIZE + t.c] = t.value; return c; };
+let tipFor = null;
+function clearTip() {
+  if (!tipFor) return;
+  tipFor = null; $('tip').hidden = true; $('hint').removeAttribute('aria-busy'); $('hint').textContent = 'ヒント';
+}
+$('hint').onclick = async () => {
+  if (game.over || !started || tipFor === game) return;
+  const asked = tipFor = game;
+  $('hint').setAttribute('aria-busy', 'true'); $('hint').textContent = '考えています';
+  const { dir } = await think(cells(), HINT);
+  if (tipFor !== asked || game !== asked) return; // 待っている間に盤面が変わった
+  $('hint').removeAttribute('aria-busy'); $('hint').textContent = 'ヒント';
+  if (!dir) { tipFor = null; return; }
+  $('tip').hidden = false; $('tip').style.transform = `rotate(${TURN[dir]}deg)`;
+  const [x, y] = [TURN[dir] === 0 ? 1 : TURN[dir] === 180 ? -1 : 0, TURN[dir] === 90 ? 1 : TURN[dir] === 270 ? -1 : 0];
+  const turned = `rotate(${TURN[dir]}deg)`;
+  grow($('tip'), [{ transform: `translate(${-14 * x}px,${-14 * y}px) ${turned}`, opacity: 0 }, { transform: `translate(${8 * x}px,${8 * y}px) ${turned}`, opacity: 1, offset: 0.6 }, { transform: turned }], { duration: 380, easing: 'ease-out' });
+  say(`おすすめは${NAMES[dir]}です`);
+};
+
+// ---- 自動で遊ぶ ----
+// 自動の盤面、得点、最高点は別に持つ。自分の盤面は預かっておき、書き換えない。
+let driving = false, stepping = 0, awake = null;
+function panels(choose = false) {
+  $('help').hidden = !!mine || choose; $('choose').hidden = !choose; $('ride').hidden = !mine;
+  $('run').textContent = driving ? '止める' : '続ける'; $('run').disabled = !!game?.over;
+}
+function enter(from) { // fromがなければ、今の盤面を写して始める
+  const best = restore(load(AUTO)?.game)?.best ?? 0;
+  mine = { game, previous };
+  if (from) { game = restore(from.game); previous = restore(from.previous); }
+  else { game = { ...game, best: Math.max(best, game.score) }; previous = null; }
+}
+async function step() {
+  if (!driving || document.hidden || stepping) return;
+  const turn = stepping = Symbol('step'), asked = game, pace = PACES[prefs.pace], began = performance.now();
+  const { dir } = await think(cells(), pace);
+  await new Promise((r) => setTimeout(r, Math.max(0, pace.every - (performance.now() - began))));
+  if (stepping !== turn) return;
+  stepping = 0;
+  if (!driving || document.hidden || game !== asked) return;
+  if (dir) play(dir, 0, true);
+  if (!dir || game.over) { finish(); return; }
+  step();
+}
+function drive() {
+  driving = true; stepping = 0; clearTip(); panels(); say('自動で遊んでいます。画面に触れると止まります'); lock(); step();
+}
+function halt(text) {
+  if (!driving) return;
+  driving = false; stepping = 0; settle(); panels(); awake?.release?.().catch?.(() => {}); awake = null;
+  if (text) say(text);
+  tell(''); save();
+}
+function finish() {
+  halt(); say(`自動はここまで。いちばん大きいのは${Math.max(...game.tiles.map((t) => t.value))}`);
+}
+/** 見ている間に画面が消えて止まらないようにする */
+function lock() { try { navigator.wakeLock?.request('screen').then((w) => { if (driving) awake = w; else w.release(); }, () => {}); } catch { /* 対応していない環境 */ } }
+$('auto').onclick = () => {
+  if (game.over || !started) return;
+  const left = load(AUTO), old = restore(left?.game);
+  if (old && !old.over) { panels(true); say('どの盤面で始めますか'); return; }
+  enter(); redraw(); drive();
+};
+$('copyover').onclick = () => { enter(); redraw(); drive(); };
+$('resume').onclick = () => { enter(load(AUTO)); redraw(); drive(); };
+$('run').onclick = () => { if (driving) halt('止めました'); else if (!game.over) drive(); };
+$('pace').onclick = () => { prefs.pace = (prefs.pace + 1) % PACES.length; applyPrefs(); keepPrefs(); };
+$('mine').onclick = () => {
+  halt(); save();
+  try { localStorage.setItem(AUTO, JSON.stringify({ game, previous, open: false })); } catch { /* 保存できない場所 */ }
+  ({ game, previous } = mine); mine = null; redraw(); panels(); say('自分の盤面に戻りました'); save();
+};
 
 // ---- 始まり ----
 function start(kept) {
@@ -771,7 +1040,9 @@ function start(kept) {
   if (measured) { m = measured; m.loads++; }
   game = restore(from?.game) ?? newGame();
   previous = restore(from?.previous);
-  applyPrefs(); redraw(); show(); save();
+  const left = load(AUTO);
+  if (left?.open === true && restore(left.game)) enter(left);
+  applyPrefs(); redraw(); panels(); show(); save();
   const inBrowser = !framed && navigator.standalone === false; // iPhoneのSafariで、まだホーム画面から開いていない
   $('home').hidden = !inBrowser;
   if (started) say(game.over ? OVER : inBrowser ? '共有メニューから「ホーム画面に追加」できます' : game.moves ? '' : '画面のどこでも、上下左右にスワイプ');
@@ -779,7 +1050,7 @@ function start(kept) {
   setTimeout(audio.prepare, 700); // 開いた直後の描画と計測が終わってから音を作る
 }
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => ({ game, previous, m }));
+hot?.snapshot?.(() => ({ ...(mine ?? { game, previous }), m }));
 if (hot?.ready) hot.ready(start); else start(hot?.data);
 
 // ---- 電波なしで開けるように控えを作る（置き場所に置いた版だけ） ----

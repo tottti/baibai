@@ -9,7 +9,7 @@ const html = readFileSync(new URL('../dist/trial/index.html', import.meta.url), 
   .replace(/<script type="module">([\s\S]*?)<\/script>/, (_, js) => `<script>(()=>{${js}})()</script>`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function open({ saved, measured, reduce = false, random, audio, prefs } = {}) {
+function open({ saved, measured, reduce = false, random, audio, prefs, auto } = {}) {
   const errors = [], virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (e) => errors.push(e));
   const dom = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'https://example.test/', virtualConsole,
@@ -19,6 +19,7 @@ function open({ saved, measured, reduce = false, random, audio, prefs } = {}) {
       if (measured) w.localStorage.setItem('app2048.meter.v2', typeof measured === 'string' ? measured : JSON.stringify(measured));
       if (audio) w.AudioContext = audio.Ctx;
       if (prefs) w.localStorage.setItem('app2048.prefs.v1', JSON.stringify(prefs));
+      if (auto) w.localStorage.setItem('app2048.auto.v1', JSON.stringify(auto));
       if (random) w.Math.random = random;
       w.copied = null;
       Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: async (t) => { w.copied = t; } } });
@@ -183,7 +184,7 @@ test('設定で方向ボタンと計測を出し入れでき、開き直して�
   p.$('toggle').click(); assert.equal(p.$('panel').hidden, false); assert.equal(p.$('toggle').getAttribute('aria-expanded'), 'true');
   p.$('use-pad').click(); assert.equal(p.$('pad').hidden, false);
   p.d.querySelector('[data-dir=right]').click(); assert.equal(p.board()[0][3], 2);
-  assert.deepEqual(JSON.parse(p.w.localStorage.getItem('app2048.prefs.v1')), { pad: true, gauge: false, sound: true }); p.close();
+  assert.deepEqual(JSON.parse(p.w.localStorage.getItem('app2048.prefs.v1')), { pad: true, gauge: false, sound: true, pace: 1 }); p.close();
 });
 
 test('盤面と、できた数を読み上げ用に書く', async () => {
@@ -212,4 +213,46 @@ test('音の入り切りは覚えていて、切ると一切鳴らない。盤�
   const prefs = JSON.parse(p.w.localStorage.getItem('app2048.prefs.v1')); assert.equal(prefs.sound, false); assert.equal(p.$('best').textContent, '900'); p.close();
   const q = open({ audio: fakeAudio(), prefs }); assert.equal(q.$('sound').getAttribute('aria-pressed'), 'false'); q.close();
   const old = open({ prefs: { pad: true, gauge: false } }); assert.equal(old.$('sound').getAttribute('aria-pressed'), 'true', '前の版の設定なら音は入'); assert.equal(old.$('pad').hidden, false); old.close();
+});
+
+test('ヒントは動かせる向きを1つ示し、盤面は動かさず、次の手で消える', async () => {
+  const start = [[2, 2, 4, 8], Z, Z, Z], p = open({ saved: saved(start) });
+  assert.equal(p.$('tip').hidden, true); p.$('hint').click(); await wait(400);
+  assert.equal(p.$('tip').hidden, false); assert.match(p.$('msg').textContent, /^おすすめは[左右上下]です$/); assert.deepEqual(p.board(), start);
+  p.swipe('left'); assert.equal(p.$('tip').hidden, true); assert.equal(p.$('msg').textContent, '');
+  p.$('hint').click(); p.swipe('down'); await wait(300); assert.equal(p.$('tip').hidden, true, '盤面が変わったら古い答えは出さない'); assert.equal(p.$('hint').textContent, 'ヒント');
+  p.$('hint').click(); await wait(100); p.$('undo').click(); assert.equal(p.$('tip').hidden, true); assert.deepEqual(p.errors, []); p.close();
+});
+test('動けない盤面では、ヒントも自動も押せない', () => {
+  const p = open({ saved: saved([[2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]], { over: true }) }); assert.equal(p.$('hint').disabled, true); assert.equal(p.$('auto').disabled, true); p.close();
+});
+test('盤の下のボタンの上から始めたスワイプも1手になり、ボタンは押されない', async () => {
+  const p = open({ saved: saved([[2, 0, 0, 0], Z, Z, Z]) }); p.swipe('right', p.$('hint')); p.$('hint').click(); await wait(200); assert.equal(p.board()[0][3], 2); assert.equal(p.$('tip').hidden, true); p.close();
+});
+test('自動は続けて遊び、触れると止まる。自分の盤面、得点、最高点は変わらない', async () => {
+  const start = [[64, 2, 0, 0], [2, 2, 0, 0], Z, Z], p = open({ saved: saved(start, { score: 500, best: 900 }), prefs: { pace: 3 } });
+  p.$('auto').click(); await wait(1500); assert.ok(+p.$('score').textContent > 500); assert.equal(p.$('best-of').textContent, '自動の最高'); assert.equal(p.$('run').textContent, '止める');
+  const fired = p.gauge().moves; p.ev('pointerdown', 9, 9, 5); p.ev('pointermove', 90, 9, 5); p.ev('pointerup', 90, 9, 5); assert.equal(p.$('run').textContent, '続ける');
+  const b = p.board(); await wait(400); assert.deepEqual(p.board(), b, '止まっている'); assert.equal(p.gauge().moves, fired); assert.equal(fired, 0);
+  const kept = p.kept(); assert.equal(kept.game.score, 500); assert.equal(kept.game.best, 900); assert.equal(kept.game.tiles.length, 4);
+  const autoKept = JSON.parse(p.w.localStorage.getItem('app2048.auto.v1')); assert.equal(autoKept.open, true);
+  p.$('mine').click(); assert.deepEqual(p.board(), start); assert.equal(p.$('score').textContent, '500'); assert.equal(p.$('best').textContent, '900'); assert.equal(p.$('best-of').textContent, '最高');
+  p.$('auto').click(); assert.equal(p.$('choose').hidden, false); p.$('resume').click(); assert.deepEqual(p.board(), b); p.$('run').click(); p.$('mine').click();
+  assert.deepEqual(p.errors, []); p.close();
+});
+test('自動の盤面で閉じても、開き直すと止まった状態で続きから', async () => {
+  const own = saved([[8, 0, 0, 0], Z, Z, Z], { score: 40, best: 70 }), auto = { ...saved([[512, 256, 0, 0], Z, Z, Z], { score: 6000, best: 8000 }), open: true };
+  const p = open({ saved: own, auto }); await wait(300); assert.equal(p.$('score').textContent, '6000'); assert.equal(p.$('run').textContent, '続ける'); assert.deepEqual(p.kept(), own);
+  p.swipe('right'); p.$('mine').click(); assert.equal(p.$('score').textContent, '40'); assert.equal(p.$('best').textContent, '70'); p.close();
+});
+test('自動は終わりまで行くと止まり、結果を知らせる', async () => {
+  const p = open({ saved: saved([[2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 8, 0]]), prefs: { pace: 3 }, random: () => 0 });
+  p.$('auto').click(); for (let i = 0; i < 60 && !p.$('run').disabled; i++) await wait(100);
+  if (p.$('run').disabled) assert.match(p.$('msg').textContent, /いちばん大きいのは\d+/); else p.$('run').click(); assert.deepEqual(p.errors, []); p.close();
+});
+test('131072までの表示、得点、保存が保たれる', () => {
+  const big = [[131072, 65536, 32768, 16384], [1024, 2048, 4096, 8192], [512, 256, 128, 64], [2, 2, 8, 16]], p = open({ saved: saved(big, { score: 3900000, best: 3900000 }) });
+  assert.deepEqual(p.board(), big); for (const f of p.d.querySelectorAll('.face')) assert.ok(f.classList.contains(`v${f.textContent}`), f.className);
+  p.swipe('left'); assert.equal(p.kept().game.tiles.some((t) => t.value === 131072), true); assert.equal(p.$('score').textContent, '3900004');
+  const q = open({ saved: saved([[65536, 65536, 0, 0], Z, Z, Z], { score: 2000000 }) }); q.swipe('left'); assert.equal(q.$('score').textContent, '2131072'); q.close(); p.close();
 });

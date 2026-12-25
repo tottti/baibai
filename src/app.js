@@ -1,11 +1,20 @@
 import { newGame, move, restore, grid, SIZE } from './game.js';
 import { swipeTracker } from './swipe.js';
 import { sound } from './sound.js';
+import { thinker } from './thinker.js';
 import { meter, restoreMeter, addGap, addIdle, addReaction, tapped, summary, TARGET } from './meter.js';
 
+// 考える量(work)と時間の上限(time)。everyは自動で遊ぶときの1手の間隔(ミリ秒)
+const HINT = { work: 3000000, time: 500, unlikely: 0.0003 };
+const PACES = [
+  { name: 'ゆっくり', every: 500, work: 1000000, time: 300, unlikely: 0.0005 },
+  { name: 'ふつう', every: 220, work: 1000000, time: 150, unlikely: 0.0005 },
+  { name: '速い', every: 100, work: 400000, time: 80, unlikely: 0.001, sound: { slide: false, from: 64 } },
+  { name: '最速', every: 0, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 } },
+];
 const SLIDE = 100; // ミリ秒。style.cssの.tileと合わせる
 const BUSY = SLIDE * 2.5; // 滑りと合体の動きが終わるまで
-const KEY = 'app2048.v1', METER = 'app2048.meter.v2', PREFS = 'app2048.prefs.v1';
+const KEY = 'app2048.v1', METER = 'app2048.meter.v2', PREFS = 'app2048.prefs.v1', AUTO = 'app2048.auto.v1';
 const $ = (id) => document.getElementById(id);
 const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? { matches: false };
 // 別サイトの枠の中では、タップされるまでSafariが毎秒30コマに抑える。スワイプでは解けない。
@@ -16,6 +25,7 @@ const tilesBox = $('tiles');
 const audio = sound({ AudioContext: window.AudioContext });
 
 let game, previous = null;   // previous = 1手戻すための盤面
+let mine = null;             // 自動の盤面を出している間、自分の{ game, previous }をここに預かる
 let m = meter();
 const els = new Map();       // タイルid → { el, face, value }
 let pending = null, timer = 0;
@@ -27,7 +37,8 @@ $('cells').innerHTML = '<i></i>'.repeat(SIZE * SIZE);
 function save() {
   if (!game) return;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ game, previous }));
+    localStorage.setItem(KEY, JSON.stringify(mine ?? { game, previous }));
+    if (mine) localStorage.setItem(AUTO, JSON.stringify({ game, previous, open: true }));
     localStorage.setItem(METER, JSON.stringify(m));
     stored = true; savedAt = performance.now();
   } catch { stored = false; /* 保存できない場所でも遊べる */ }
@@ -48,7 +59,7 @@ function paint(t, value) {
   t.value = value;
   const digits = String(value).length;
   t.face.textContent = value;
-  t.face.className = `face v${value > 2048 ? 'max' : value}${digits > 2 ? ` d${Math.min(digits, 6)}` : ''}`;
+  t.face.className = `face v${Math.min(value, 131072)}${digits > 2 ? ` d${Math.min(digits, 6)}` : ''}`;
 }
 function addTile({ id, value, r, c }) {
   const el = document.createElement('div'), face = document.createElement('div');
@@ -64,7 +75,7 @@ function grow(face, frames, options) {
   if (!calm.matches && face.animate) face.animate(frames, options);
 }
 function redraw() {            // 動きなしで盤面をそのまま描く
-  clearTimeout(timer); pending = null;
+  clearTimeout(timer); pending = null; clearTip();
   els.clear(); tilesBox.textContent = '';
   game.tiles.forEach(addTile);
   labels(); tell('');
@@ -72,7 +83,9 @@ function redraw() {            // 動きなしで盤面をそのまま描く
 function labels() {
   $('score').textContent = game.score;
   $('best').textContent = game.best;
+  $('best-of').textContent = mine ? '自動の最高' : '最高';
   $('undo').disabled = !previous;
+  $('hint').disabled = $('auto').disabled = game.over || !started;
   $('board').classList.toggle('over', game.over);
   $('again').hidden = !game.over || !started;
   $('start').hidden = started;
@@ -117,10 +130,10 @@ function tell(text) {
   telling = setTimeout(() => { $('read').textContent = `${text}得点${game.score}。${boardText()}`; }, SLIDE * 2.5);
 }
 
-function play(dir, stamp) {
+function play(dir, stamp, byAuto = false) {
   if (!game) return;
   if (!started) { say('先に「タップして始める」を押してください'); return; }
-  settle();
+  settle(); clearTip();
   const before = game, r = move(game, dir);
   if (!r.moved) {
     if (game.over) m.afterOver++; else m.blocked++;
@@ -128,8 +141,8 @@ function play(dir, stamp) {
     return;
   }
   previous = before; game = r.state;
-  audio.play(r.merges.map((g) => g.value), { reached: r.justReached, meet: calm.matches ? 0 : SLIDE / 1000 });
-  watchFrames(stamp);
+  audio.play(r.merges.map((g) => g.value), { ...(byAuto && PACES[prefs.pace].sound), reached: r.justReached, meet: calm.matches ? 0 : SLIDE / 1000 });
+  if (!byAuto) watchFrames(stamp); // 軽さの計測は、指で遊んだ分だけ
   for (const t of game.tiles) {
     if (t === r.spawned) continue;
     els.get(t.id).el.style.transform = at(t.r, t.c);
@@ -144,6 +157,7 @@ function play(dir, stamp) {
   pending = r.merges;
   timer = setTimeout(settle, calm.matches ? 0 : SLIDE);
   labels();
+  if (byAuto) { if (r.state.over) say(''); saveSoon(); return; }
   tell(`${WAYS[dir]}。${r.merges.map((g) => `${g.value}ができました。`).join('')}`);
   say(game.over ? OVER : r.justReached ? '2048ができました。このまま続けられます' : '');
   saveSoon();
@@ -204,11 +218,17 @@ function report() {
 
 // ---- 操作 ----
 const tracker = swipeTracker({
-  onSwipe: (dir, e) => { m.fired++; play(dir, e.timeStamp); },
+  onSwipe: (dir, e) => { if (e.pointerId === under) swiped = performance.now(); m.fired++; play(dir, e.timeStamp); },
   onEnd: (how) => { if (how === 'missed') m.missed++; if (how === 'cancelled') m.cancelled++; if (how !== 'fired') { show(); saveSoon(); } },
 });
-const onButton = (e) => e.target.closest?.('button,label,#m-note');
-addEventListener('pointerdown', (e) => { if (!onButton(e) && (e.pointerType !== 'mouse' || e.button === 0)) tracker.down(e); });
+const onButton = (e) => e.target.closest?.('.under') ? false : e.target.closest?.('button,label,#m-note');
+let swiped = -1e9, under = null; // 盤の下のボタンの上から始めたスワイプも受け取り、そのときは押したことにしない
+addEventListener('click', (e) => { if (e.target.closest?.('.under') && performance.now() - swiped < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
+addEventListener('pointerdown', (e) => {
+  under = e.target.closest?.('.under') ? e.pointerId : null;
+  if (driving) { if (!e.target.closest?.('button')) halt('触れたので止めました'); return; }
+  if (!onButton(e) && (e.pointerType !== 'mouse' || e.button === 0)) tracker.down(e);
+});
 addEventListener('pointermove', (e) => tracker.move(e));
 addEventListener('pointerup', (e) => tracker.up(e));
 addEventListener('pointercancel', (e) => tracker.cancel(e));
@@ -218,15 +238,17 @@ for (const type of ['touchmove', 'gesturestart']) document.addEventListener(type
 const ARROWS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 addEventListener('keydown', (e) => {
   if (!ARROWS[e.key] || e.metaKey || e.ctrlKey || e.altKey) return;
-  e.preventDefault(); play(ARROWS[e.key], e.timeStamp);
+  e.preventDefault(); if (driving) halt('止めました'); else play(ARROWS[e.key], e.timeStamp);
 });
 
 $('undo').onclick = () => {
+  halt();
   if (!previous) return;
   game = { ...previous, best: Math.max(previous.best, game.best) }; previous = null;
   redraw(); say(''); save();
 };
 $('new').onclick = $('again').onclick = () => {
+  halt();
   previous = game; game = newGame({ best: game.best });
   redraw(); say('新しいゲーム。「1手戻す」で前の盤面へ'); save();
 };
@@ -234,12 +256,14 @@ $('pad').onclick = (e) => {
   const dir = e.target.closest('button')?.dataset.dir;
   if (dir) play(dir, e.timeStamp);
 };
-const prefs = { pad: false, gauge: false, sound: true, ...load(PREFS) };
+const prefs = { pad: false, gauge: false, sound: true, pace: 1, ...load(PREFS) };
 function applyPrefs() {
   $('pad').hidden = !($('use-pad').checked = prefs.pad === true);
   $('gauge').hidden = !($('use-gauge').checked = prefs.gauge === true);
   $('sound').setAttribute('aria-pressed', String(prefs.sound !== false));
   audio.set(prefs.sound !== false);
+  if (!PACES[prefs.pace]) prefs.pace = 1;
+  $('pace').textContent = `速さ ${PACES[prefs.pace].name}`;
 }
 for (const k of ['pad', 'gauge']) $(`use-${k}`).onchange = (e) => {
   prefs[k] = e.target.checked; applyPrefs(); keepPrefs();
@@ -270,7 +294,86 @@ addEventListener('pagehide', save);
 // 指が触れたことを別の経路でも数え、スワイプの数と見比べられるようにする
 addEventListener('touchstart', (e) => { if (!onButton(e)) m.touches += e.changedTouches?.length ?? 1; }, { passive: true });
 addEventListener('error', (e) => { trouble = String(e.message).slice(0, 80); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); audio.rest(); } else audio.wake(); last = 0; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { save(); audio.rest(); } else { audio.wake(); step(); } last = 0; });
+
+// ---- おすすめの手 ----
+const think = thinker();
+const NAMES = { left: '左', right: '右', up: '上', down: '下' }, TURN = { right: 0, down: 90, left: 180, up: 270 };
+const cells = () => { const c = Array(SIZE * SIZE).fill(0); for (const t of game.tiles) c[t.r * SIZE + t.c] = t.value; return c; };
+let tipFor = null;
+function clearTip() {
+  if (!tipFor) return;
+  tipFor = null; $('tip').hidden = true; $('hint').removeAttribute('aria-busy'); $('hint').textContent = 'ヒント';
+}
+$('hint').onclick = async () => {
+  if (game.over || !started || tipFor === game) return;
+  const asked = tipFor = game;
+  $('hint').setAttribute('aria-busy', 'true'); $('hint').textContent = '考えています';
+  const { dir } = await think(cells(), HINT);
+  if (tipFor !== asked || game !== asked) return; // 待っている間に盤面が変わった
+  $('hint').removeAttribute('aria-busy'); $('hint').textContent = 'ヒント';
+  if (!dir) { tipFor = null; return; }
+  $('tip').hidden = false; $('tip').style.transform = `rotate(${TURN[dir]}deg)`;
+  const [x, y] = [TURN[dir] === 0 ? 1 : TURN[dir] === 180 ? -1 : 0, TURN[dir] === 90 ? 1 : TURN[dir] === 270 ? -1 : 0];
+  const turned = `rotate(${TURN[dir]}deg)`;
+  grow($('tip'), [{ transform: `translate(${-14 * x}px,${-14 * y}px) ${turned}`, opacity: 0 }, { transform: `translate(${8 * x}px,${8 * y}px) ${turned}`, opacity: 1, offset: 0.6 }, { transform: turned }], { duration: 380, easing: 'ease-out' });
+  say(`おすすめは${NAMES[dir]}です`);
+};
+
+// ---- 自動で遊ぶ ----
+// 自動の盤面、得点、最高点は別に持つ。自分の盤面は預かっておき、書き換えない。
+let driving = false, stepping = 0, awake = null;
+function panels(choose = false) {
+  $('help').hidden = !!mine || choose; $('choose').hidden = !choose; $('ride').hidden = !mine;
+  $('run').textContent = driving ? '止める' : '続ける'; $('run').disabled = !!game?.over;
+}
+function enter(from) { // fromがなければ、今の盤面を写して始める
+  const best = restore(load(AUTO)?.game)?.best ?? 0;
+  mine = { game, previous };
+  if (from) { game = restore(from.game); previous = restore(from.previous); }
+  else { game = { ...game, best: Math.max(best, game.score) }; previous = null; }
+}
+async function step() {
+  if (!driving || document.hidden || stepping) return;
+  const turn = stepping = Symbol('step'), asked = game, pace = PACES[prefs.pace], began = performance.now();
+  const { dir } = await think(cells(), pace);
+  await new Promise((r) => setTimeout(r, Math.max(0, pace.every - (performance.now() - began))));
+  if (stepping !== turn) return;
+  stepping = 0;
+  if (!driving || document.hidden || game !== asked) return;
+  if (dir) play(dir, 0, true);
+  if (!dir || game.over) { finish(); return; }
+  step();
+}
+function drive() {
+  driving = true; stepping = 0; clearTip(); panels(); say('自動で遊んでいます。画面に触れると止まります'); lock(); step();
+}
+function halt(text) {
+  if (!driving) return;
+  driving = false; stepping = 0; settle(); panels(); awake?.release?.().catch?.(() => {}); awake = null;
+  if (text) say(text);
+  tell(''); save();
+}
+function finish() {
+  halt(); say(`自動はここまで。いちばん大きいのは${Math.max(...game.tiles.map((t) => t.value))}`);
+}
+/** 見ている間に画面が消えて止まらないようにする */
+function lock() { try { navigator.wakeLock?.request('screen').then((w) => { if (driving) awake = w; else w.release(); }, () => {}); } catch { /* 対応していない環境 */ } }
+$('auto').onclick = () => {
+  if (game.over || !started) return;
+  const left = load(AUTO), old = restore(left?.game);
+  if (old && !old.over) { panels(true); say('どの盤面で始めますか'); return; }
+  enter(); redraw(); drive();
+};
+$('copyover').onclick = () => { enter(); redraw(); drive(); };
+$('resume').onclick = () => { enter(load(AUTO)); redraw(); drive(); };
+$('run').onclick = () => { if (driving) halt('止めました'); else if (!game.over) drive(); };
+$('pace').onclick = () => { prefs.pace = (prefs.pace + 1) % PACES.length; applyPrefs(); keepPrefs(); };
+$('mine').onclick = () => {
+  halt(); save();
+  try { localStorage.setItem(AUTO, JSON.stringify({ game, previous, open: false })); } catch { /* 保存できない場所 */ }
+  ({ game, previous } = mine); mine = null; redraw(); panels(); say('自分の盤面に戻りました'); save();
+};
 
 // ---- 始まり ----
 function start(kept) {
@@ -279,7 +382,9 @@ function start(kept) {
   if (measured) { m = measured; m.loads++; }
   game = restore(from?.game) ?? newGame();
   previous = restore(from?.previous);
-  applyPrefs(); redraw(); show(); save();
+  const left = load(AUTO);
+  if (left?.open === true && restore(left.game)) enter(left);
+  applyPrefs(); redraw(); panels(); show(); save();
   const inBrowser = !framed && navigator.standalone === false; // iPhoneのSafariで、まだホーム画面から開いていない
   $('home').hidden = !inBrowser;
   if (started) say(game.over ? OVER : inBrowser ? '共有メニューから「ホーム画面に追加」できます' : game.moves ? '' : '画面のどこでも、上下左右にスワイプ');
@@ -287,7 +392,7 @@ function start(kept) {
   setTimeout(audio.prepare, 700); // 開いた直後の描画と計測が終わってから音を作る
 }
 const hot = window.claude?.hot;
-hot?.snapshot?.(() => ({ game, previous, m }));
+hot?.snapshot?.(() => ({ ...(mine ?? { game, previous }), m }));
 if (hot?.ready) hot.ready(start); else start(hot?.data);
 
 // ---- 電波なしで開けるように控えを作る（置き場所に置いた版だけ） ----

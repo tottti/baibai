@@ -14,7 +14,7 @@ const { name, colors } = JSON.parse(read('config.json'));
 const c = COLORS[colors];
 if (!c) throw new Error(`配色がない: ${colors}`);
 
-const app = ['game.js', 'swipe.js', 'meter.js', 'sound.js', 'app.js'].map((f) => `// ===== ${f} =====\n${plain(f)}`).join('\n');
+const app = ['game.js', 'swipe.js', 'meter.js', 'sound.js', 'solver.js', 'thinker.js', 'app.js'].map((f) => `// ===== ${f} =====\n${plain(f)}`).join('\n');
 const css = `\n${colorCss(colors)}\n${read('style.css')}`;
 const siteHead = `<meta name="theme-color" media="(prefers-color-scheme: light)" content="${c.light.bg}">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="${c.dark.bg}">
