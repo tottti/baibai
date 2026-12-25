@@ -10,7 +10,7 @@ const PACES = [
   { name: 'ゆっくり', every: 500, work: 1000000, time: 300, unlikely: 0.0005, table: { work: 100000, unlikely: 0.002 } },
   { name: 'ふつう', every: 220, work: 1000000, time: 150, unlikely: 0.0005, table: { work: 50000, unlikely: 0.002 } },
   { name: '速い', every: 100, work: 400000, time: 80, unlikely: 0.001, sound: { slide: false, from: 64 }, table: { work: 20000, unlikely: 0.002 } },
-  { name: '最速', every: 0, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 }, table: { work: 5000, unlikely: 0.002 } },
+  { name: '最速', every: 16, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 }, table: { work: 10000, unlikely: 0.002 } },
 ];
 const SLIDE = 100; // ミリ秒。style.cssの.tileと合わせる
 const BUSY = SLIDE * 2.5; // 滑りと合体の動きが終わるまで
@@ -250,8 +250,9 @@ $('undo').onclick = () => {
 $('new').onclick = $('again').onclick = () => {
   halt();
   previous = game; game = newGame({ best: game.best });
-  redraw(); say('新しいゲーム。「1手戻す」で前の盤面へ'); save();
+  redraw(); panels(); say('新しいゲーム。「1手戻す」で前の盤面へ'); save();
 };
+$('again').addEventListener('click', () => { if (mine) drive(); }); // 自動が終わったあとは、続けて次の自動へ
 $('pad').onclick = (e) => {
   const dir = e.target.closest('button')?.dataset.dir;
   if (dir) play(dir, e.timeStamp);

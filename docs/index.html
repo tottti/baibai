@@ -134,7 +134,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
     <button id="pace" type="button">速さ ふつう</button>
     <button id="mine" type="button">自分の盤面へ</button>
   </div>
-  <button id="get" type="button" hidden></button>
+  <button id="get" type="button" hidden>ヒントと自動を強くする</button>
   <p id="note" class="note" hidden></p>
   <p id="read" class="sr" aria-live="polite"></p>
   <div id="pad" role="group" aria-label="動かす向き" hidden>
@@ -743,7 +743,7 @@ const PACES = [
   { name: 'ゆっくり', every: 500, work: 1000000, time: 300, unlikely: 0.0005, table: { work: 100000, unlikely: 0.002 } },
   { name: 'ふつう', every: 220, work: 1000000, time: 150, unlikely: 0.0005, table: { work: 50000, unlikely: 0.002 } },
   { name: '速い', every: 100, work: 400000, time: 80, unlikely: 0.001, sound: { slide: false, from: 64 }, table: { work: 20000, unlikely: 0.002 } },
-  { name: '最速', every: 0, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 }, table: { work: 5000, unlikely: 0.002 } },
+  { name: '最速', every: 16, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 }, table: { work: 10000, unlikely: 0.002 } },
 ];
 const SLIDE = 100; // ミリ秒。style.cssの.tileと合わせる
 const BUSY = SLIDE * 2.5; // 滑りと合体の動きが終わるまで
@@ -983,8 +983,9 @@ $('undo').onclick = () => {
 $('new').onclick = $('again').onclick = () => {
   halt();
   previous = game; game = newGame({ best: game.best });
-  redraw(); say('新しいゲーム。「1手戻す」で前の盤面へ'); save();
+  redraw(); panels(); say('新しいゲーム。「1手戻す」で前の盤面へ'); save();
 };
+$('again').addEventListener('click', () => { if (mine) drive(); }); // 自動が終わったあとは、続けて次の自動へ
 $('pad').onclick = (e) => {
   const dir = e.target.closest('button')?.dataset.dir;
   if (dir) play(dir, e.timeStamp);
@@ -1032,7 +1033,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sav
 // ---- おすすめの手 ----
 const think = thinker();
 // 学んだ表は大きいので、ボタンを押したときに一度だけ取り込み、端末に残す。それまでは手で決めた式で考える
-const TABLE = './table-5a68488026.bin', TABLE_MB = +'35.1', STORE = 'baibai-table-';
+const TABLE = './table-3e4f6ace31.bin', TABLE_MB = +'35.8', STORE = 'baibai-table-';
 const tableUrl = TABLE && 'caches' in window && 'DecompressionStream' in window ? new URL(TABLE, location.href).href : '';
 let kept = false, learning = false;
 function offer(show) { $('get').hidden = !show; $('get').textContent = `ヒントと自動を強くする（約${Math.round(TABLE_MB)}MBを1回だけ取り込む）`; }

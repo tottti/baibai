@@ -248,7 +248,7 @@ test('自動の盤面で閉じても、開き直すと止まった状態で続�
 test('自動は終わりまで行くと止まり、結果を知らせる', async () => {
   const p = open({ saved: saved([[2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 8, 0]]), prefs: { pace: 3 }, random: () => 0 });
   p.$('auto').click(); for (let i = 0; i < 60 && !p.$('run').disabled; i++) await wait(100);
-  if (p.$('run').disabled) assert.match(p.$('msg').textContent, /いちばん大きいのは\d+/); else p.$('run').click(); assert.deepEqual(p.errors, []); p.close();
+  if (p.$('run').disabled) assert.match(p.$('msg').textContent, /いちばん大きいのは\d+/); else p.$('run').click(); if (!p.$('again').hidden) { p.$('again').click(); assert.equal(p.$('run').textContent, '止める'); assert.equal(p.$('run').disabled, false); } assert.deepEqual(p.errors, []); p.close();
 });
 test('131072までの表示、得点、保存が保たれる', () => {
   const big = [[131072, 65536, 32768, 16384], [1024, 2048, 4096, 8192], [512, 256, 128, 64], [2, 2, 8, 16]], p = open({ saved: saved(big, { score: 3900000, best: 3900000 }) });

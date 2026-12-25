@@ -22,14 +22,19 @@ static long pool32=0,real32=0,shn=0;
 static inline int total(uint64_t b){int s=0;for(int i=0;i<64;i+=4){int e=(b>>i)&15;if(e)s+=1<<e;}return s;}
 static void*run(void*x){uint64_t r=(uint64_t)(size_t)x*77777+(uint64_t)time(0)*1000003; uint64_t*H=malloc(8L*MAXH);
  while(now()-T0<SECS){ uint64_t start=spawn(spawn(0,&r),&r); int fresh=1,shifted=0; 
-  if(nx(&r)%4){ int hi=0;for(int i=0;i<BK;i++)if(pn[i]>20)hi=i; int k=nx(&r)%(hi+1); if(nx(&r)&1)k=hi/2+nx(&r)%(hi-hi/2+1); long c=pn[k]<PER?pn[k]:PER; if(c>0){start=pool[k][nx(&r)%c];fresh=0;} if(nx(&r)%2){k=4+nx(&r)%4;c=pn[k]<PER?pn[k]:PER;if(c>0){uint64_t p=pool[k][nx(&r)%c],nz=(p|p>>1|p>>2|p>>3)&0x1111111111111111ull;if(!late2(p)){start=p+nz;fresh=0;shifted=1;}} if((nx(&r)&1)&&nearn>100){uint64_t p=nearp[nx(&r)%(nearn<(1<<14)?nearn:1<<14)],nz=(p|p>>1|p>>2|p>>3)&0x1111111111111111ull;start=p+nz;fresh=0;shifted=1;}} }
-  { uint64_t b=start; long sc=0;int m=0; int last[M];int has=0; int sm=total(b),bk=sm/2048;
+  { int z=nx(&r)%100; uint64_t p=0; long c;
+    if(z<25&&nearn>100){p=nearp[nx(&r)%(nearn<(1<<14)?nearn:1<<14)];p+=(p|p>>1|p>>2|p>>3)&0x1111111111111111ull;shifted=1;}
+    else if(z<50){int k=8+nx(&r)%8;c=pn[k]<PER?pn[k]:PER;if(c>0)p=pool[k][nx(&r)%c];}
+    else if(z<57){int hi=16;for(int i=16;i<BK;i++)if(pn[i]>20)hi=i;int k=16+nx(&r)%(hi-15);c=pn[k]<PER?pn[k]:PER;if(c>0)p=pool[k][nx(&r)%c];}
+    else if(z<80){int k=3+nx(&r)%5;c=pn[k]<PER?pn[k]:PER;if(c>0)p=pool[k][nx(&r)%c];}
+    if(p){start=p;fresh=0;} }
+  { uint64_t b=start; long sc=0;int m=0; int last[M];int has=0; int sm=total(b),bk=sm/2048,sm0=sm;
    for(;;){ uint64_t cs[4];int gs[4],k=0,ids[4][M]; for(int d=0;d<4;d++){int g;uint64_t c=mv(b,d,&g);if(c==b)continue;cs[k]=c;gs[k]=g;idx(c,ids[k]);if(late2(c))for(int i=0;i<M;i++)ids[k][i]+=TOTAL;for(int i=0;i<M;i++)__builtin_prefetch(&N[ids[k][i]]);k++;}
     if(!k){if(has)upd(last,-sum(last));break;}
     int j=0;float bv=-1e30;for(int i=0;i<k;i++){float v=gs[i]+sum(ids[i]);if(v>bv){bv=v;j=i;}}
     if(has)upd(last,bv-sum(last)); memcpy(last,ids[j],sizeof last);has=1;sc+=gs[j];m++; uint64_t nb=spawn(cs[j],&r); sm=total(nb); b=nb; if(sm>=13000&&sm<16384&&!late2(b)&&!(nx(&r)&63))nearp[__sync_fetch_and_add(&nearn,1)&((1<<14)-1)]=b;
     if(sm/2048>bk){bk=sm/2048; if(bk<BK&&!(shifted&&bk<16)){long q=__sync_fetch_and_add(&pn[bk],1);pool[bk][q%PER]=b;}}
-    if(m>=2000&&!fresh&&!(nx(&r)&2047))break; }
+    if(!fresh&&sm>37000&&sm0<32768)break; }
    int t=0;for(int i=0;i<64;i+=4){int e=(b>>i)&15;if(e>t)t=e;}
    pthread_mutex_lock(&mu);mvs+=m;if(fresh){games++;nf++;sumS+=sc;for(int e=1;e<=t;e++)cnt[e]++;}else{late++;if(t>=15){if(shifted)pool32++;else real32++;} if(shifted)shn++;}pthread_mutex_unlock(&mu);
   } } return 0;}
