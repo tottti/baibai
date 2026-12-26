@@ -5,12 +5,12 @@ import { thinker } from './thinker.js';
 import { meter, restoreMeter, addGap, addIdle, addReaction, tapped, summary, TARGET } from './meter.js';
 
 // 考える量(work)と時間の上限(time、ミリ秒)。tableは学んだ表を取り込んだあとの量。everyは自動で遊ぶときの1手の間隔
-const HINT = { work: 3000000, time: 500, unlikely: 0.0003, table: { work: 500000, unlikely: 0.001 } };
+const HINT = { work: 3000000, time: 500, unlikely: 0.0003, table: { work: 500000, unlikely: 0.0001 } };
 const PACES = [
-  { name: 'ゆっくり', every: 500, work: 1000000, time: 300, unlikely: 0.0005, table: { work: 100000, unlikely: 0.002 } },
-  { name: 'ふつう', every: 220, work: 1000000, time: 150, unlikely: 0.0005, table: { work: 50000, unlikely: 0.002 } },
-  { name: '速い', every: 100, work: 400000, time: 80, unlikely: 0.001, sound: { slide: false, from: 64 }, table: { work: 20000, unlikely: 0.002 } },
-  { name: '最速', every: 16, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 }, table: { work: 10000, unlikely: 0.002 } },
+  { name: 'ゆっくり', every: 500, work: 1000000, time: 300, unlikely: 0.0005, table: { work: 100000, unlikely: 0.0001 } },
+  { name: 'ふつう', every: 220, work: 1000000, time: 150, unlikely: 0.0005, table: { work: 50000, unlikely: 0.0001 } },
+  { name: '速い', every: 100, work: 400000, time: 80, unlikely: 0.001, sound: { slide: false, from: 64 }, table: { work: 20000, unlikely: 0.0001 } },
+  { name: '最速', every: 16, work: 200000, time: 40, unlikely: 0.001, sound: { slide: false, from: 1024 }, table: { work: 10000, unlikely: 0.0001 } },
 ];
 const SLIDE = 100; // ミリ秒。style.cssの.tileと合わせる
 const BUSY = SLIDE * 2.5; // 滑りと合体の動きが終わるまで

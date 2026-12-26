@@ -3,7 +3,7 @@ import { solver } from './solver.js';
 
 /** 作業場の中身。はじめは手で決めた式で考え、学んだ表を取り込めたら、そちらに替える */
 function roomWork(solver) {
-  const BOOK = 128 * 256 * 4; // はじめの部分は番号の表す値、残りは番号
+  const BOOK = 256 * 256 * 4; // はじめの部分は番号の表す値、残りは番号
   let best = solver(), learnt = false;
   async function table({ url, size, store }) {
     const cache = await caches.open(store + url).catch(() => null);
@@ -16,7 +16,7 @@ function roomWork(solver) {
       file = new Blob(parts);
       await cache?.put(url, new Response(file)).catch(() => {}); // 次からは電波なしでも使える
     }
-    const all = new Uint8Array(BOOK + (1 << 27)), from = file.stream().pipeThrough(new DecompressionStream('gzip')).getReader(); let n = 0;
+    const all = new Uint8Array(BOOK + (1 << 28)), from = file.stream().pipeThrough(new DecompressionStream('gzip')).getReader(); let n = 0;
     for (;;) { const { done, value } = await from.read(); if (done) break; all.set(value, n); n += value.length; }
     if (n !== all.length) throw new Error('size');
     best = solver({ book: new Float32Array(all.buffer, 0, BOOK / 4), codes: all.subarray(BOOK) }); learnt = true;

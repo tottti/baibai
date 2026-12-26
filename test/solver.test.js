@@ -9,7 +9,7 @@ const best = solver(), cellsOf = (s) => { const c = Array(16).fill(0); for (cons
 const state = (c) => ({ tiles: c.flatMap((value, i) => (value ? [{ id: i + 1, value, r: i >> 2, c: i & 3 }] : [])) });
 
 test('どんな盤面でも、動かせる向きだけを選ぶ（131072まで）', () => {
-  for (let i = 0; i < 3000; i++) { const top = 2 + Math.floor(Math.random() * 16), c = Array.from({ length: 16 }, () => (Math.random() < 0.15 ? 0 : 2 ** (1 + Math.floor(Math.random() * top))));
+  for (let i = 0; i < 20000; i++) { const top = 2 + Math.floor(Math.random() * 16), c = Array.from({ length: 16 }, () => (Math.random() < 0.15 ? 0 : 2 ** (1 + Math.floor(Math.random() * top))));
     const can = ['left', 'right', 'up', 'down'].filter((d) => slide(state(c), d).moved), { dir } = best(c, { work: 300 }); if (can.length) assert.ok(can.includes(dir), c.join()); else assert.equal(dir, null); }
 });
 test('大きな2枚は合わせられる', () => { for (const v of [2048, 16384, 32768, 65536]) assert.match(best([v, v, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], { work: 20000 }).dir, /left|right/); });
@@ -42,7 +42,14 @@ test('学んだ表を取り込み、2回目からは電波なしで使え、古�
   assert.equal((await learn(thinker({ Room: b.Room }), 'https://h.test/t2.bin')).at(-1).learned, false); assert.equal(calls, 1); assert.deepEqual([...caches.all.keys()].filter((k) => /t2/.test(k)), [], '失敗したら空の控えを残さない'); b.undo();
 });
 test('学んだ表なら、ごく少ない読みでも8192に届く', () => {
-  const all = gunzipSync(gz), BOOK = 128 * 1024, best = solver({ book: new Float32Array(all.buffer.slice(all.byteOffset, all.byteOffset + BOOK)), codes: all.subarray(BOOK) }); assert.equal(all.length, BOOK + 2 ** 27); let ok = 0;
+  const all = gunzipSync(gz), BOOK = 256 * 1024, best = solver({ book: new Float32Array(all.buffer.slice(all.byteOffset, all.byteOffset + BOOK)), codes: all.subarray(BOOK) }); assert.equal(all.length, BOOK + 2 ** 28); let ok = 0;
   for (let i = 0; i < 500; i++) { const c = Array.from({ length: 16 }, () => (Math.random() < 0.15 ? 0 : 2 ** (1 + Math.floor(Math.random() * 17)))), can = ['left', 'right', 'up', 'down'].filter((d) => slide(state(c), d).moved), { dir } = best(c, { work: 50 }); if (can.length) assert.ok(can.includes(dir)); else assert.equal(dir, null); }
   for (let g = 0; g < 6; g++) { let s = newGame(); while (!s.over) s = move(s, best(cellsOf(s), { work: 60, time: 1e9 }).dir).state; if (s.tiles.some((t) => t.value >= 8192)) ok++; } assert.ok(ok >= 3, `${ok}/6`);
+});
+test('32768ができたあとも、その下を積み上げていく', () => {
+  // 32768と16384のある盤から、少ない読みでも合計を伸ばせる（前の版はここで止まっていた）
+  const all = gunzipSync(gz), BOOK = 256 * 1024, best = solver({ book: new Float32Array(all.buffer.slice(all.byteOffset, all.byteOffset + BOOK)), codes: all.subarray(BOOK) });
+  let ok = 0; for (let g = 0; g < 8; g++) { let s = { ...newGame(), ...state([32768, 16384, 2048, 1024, 64, 128, 256, 512, 32, 16, 8, 4, 0, 0, 2, 0]) }; s.nextId = 100;
+    while (!s.over) { s = move(s, best(cellsOf(s), { work: 300, time: 1e9 }).dir).state; if (s.tiles.some((t) => t.value === 8192)) { ok++; break; } } }
+  assert.ok(ok >= 3, `${ok}/8`);
 });
